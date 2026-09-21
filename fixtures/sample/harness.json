@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "catalogVersion": "1.0.0",
+  "project": {
+    "occupation": "frontend",
+    "stack": "React",
+    "summary": "Checkout UI"
+  },
+  "manager": {
+    "title": "Product lead",
+    "brief": {
+      "done": "Shipped, reviewed, and usable with a keyboard.",
+      "decideVsDelegate": "12 decides scope and ship call. Craft is delegated to seats.",
+      "conflictPolicy": "User harm wins. If a11y and polish conflict, a11y wins.",
+      "voice": "Direct, short, no theater.",
+      "nonNegotiables": ["never skip a11y on UI"]
+    },
+    "interviewCompletedAt": "2026-09-21T12:00:00.000Z"
+  },
+  "seats": [
+    {
+      "id": "a11y",
+      "name": "A11y",
+      "placement": "seated",
+      "jobChip": "designer",
+      "functionChips": ["a11y"],
+      "metadataChips": ["stack-react"],
+      "whenToConsider": "When UI, CSS, components, forms, focus, or any user-facing view changes. Skip only with a concrete reason such as 'no UI'. When layout, visual hierarchy, interaction, or component design changes. When component structure, hooks, or React rendering is involved.",
+      "weight": "stronglyConsider",
+      "tools": ["Read", "Grep", "Glob", "axe", "manual checklist"],
+      "promptMode": "template"
+    },
+    {
+      "id": "qa",
+      "name": "QA",
+      "placement": "seated",
+      "jobChip": "qa",
+      "functionChips": ["tests"],
+      "metadataChips": [],
+      "whenToConsider": "When behavior, states, empty/error paths, or regressions could land. When logic, regressions, or user-visible behavior should be locked in with tests.",
+      "weight": "consider",
+      "tools": ["Read", "Grep", "Glob", "Bash"],
+      "promptMode": "template"
+    }
+  ],
+  "permissions": {
+    "canTouch": ["src/", "Read", "Edit"]
+  },
+  "done": [
+    {
+      "id": "axe",
+      "chipId": "a11y",
+      "label": "axe configured",
+      "configured": true
+    }
+  ],
+  "baselineAt": "2026-09-21T11:00:00.000Z",
+  "seatsActivatedAt": "2026-09-21T12:00:00.000Z",
+  "createdAt": "2026-09-21T11:00:00.000Z",
+  "updatedAt": "2026-09-21T12:00:00.000Z"
+}

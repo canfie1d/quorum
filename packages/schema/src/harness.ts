@@ -1,0 +1,184 @@
+import { z } from "zod";
+
+export const CATALOG_VERSION = "1.0.0";
+export const HARNESS_VERSION = 1 as const;
+
+export const PlacementSchema = z.enum(["seated", "bench"]);
+export type Placement = z.infer<typeof PlacementSchema>;
+
+export const WeightSchema = z.enum(["consider", "stronglyConsider"]);
+export type Weight = z.infer<typeof WeightSchema>;
+
+export const PromptModeSchema = z.enum(["template", "fork"]);
+export type PromptMode = z.infer<typeof PromptModeSchema>;
+
+export const ChipKindSchema = z.enum(["job", "function", "metadata"]);
+export type ChipKind = z.infer<typeof ChipKindSchema>;
+
+export const OccupationSchema = z.enum(["frontend", "engineering", "other"]);
+export type Occupation = z.infer<typeof OccupationSchema>;
+
+export const HealthStatusSchema = z.enum([
+  "draft",
+  "unproven",
+  "working",
+  "decorative",
+  "gaps",
+]);
+export type HealthStatus = z.infer<typeof HealthStatusSchema>;
+
+export const PromptClassSchema = z.enum(["work", "smalltalk"]);
+export type PromptClass = z.infer<typeof PromptClassSchema>;
+
+export const ManagerBriefSchema = z.object({
+  done: z.string().default(""),
+  decideVsDelegate: z.string().default(""),
+  conflictPolicy: z.string().default(""),
+  voice: z.string().default(""),
+  nonNegotiables: z.array(z.string()).default([]),
+});
+export type ManagerBrief = z.infer<typeof ManagerBriefSchema>;
+
+export const ManagerSchema = z.object({
+  title: z.string().default(""),
+  brief: ManagerBriefSchema.default({}),
+  interviewCompletedAt: z.string().datetime().optional(),
+});
+export type Manager = z.infer<typeof ManagerSchema>;
+
+export const SeatSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  placement: PlacementSchema,
+  jobChip: z.string().min(1),
+  functionChips: z.array(z.string()).default([]),
+  metadataChips: z.array(z.string()).default([]),
+  whenToConsider: z.string().min(1),
+  weight: WeightSchema.default("consider"),
+  tools: z.array(z.string()).default([]),
+  promptMode: PromptModeSchema.default("template"),
+  promptBody: z.string().optional(),
+});
+export type Seat = z.infer<typeof SeatSchema>;
+
+export const PermissionsSchema = z.object({
+  canTouch: z.array(z.string()).default([]),
+});
+export type Permissions = z.infer<typeof PermissionsSchema>;
+
+export const DoneItemSchema = z.object({
+  id: z.string(),
+  chipId: z.string(),
+  label: z.string(),
+  configured: z.boolean().default(false),
+});
+export type DoneItem = z.infer<typeof DoneItemSchema>;
+
+export const ProjectSchema = z.object({
+  occupation: OccupationSchema.optional(),
+  stack: z.string().optional(),
+  summary: z.string().optional(),
+});
+export type Project = z.infer<typeof ProjectSchema>;
+
+export const HarnessSchema = z.object({
+  version: z.literal(HARNESS_VERSION).default(HARNESS_VERSION),
+  catalogVersion: z.string().default(CATALOG_VERSION),
+  project: ProjectSchema.default({}),
+  manager: ManagerSchema.default({}),
+  seats: z.array(SeatSchema).default([]),
+  permissions: PermissionsSchema.default({}),
+  done: z.array(DoneItemSchema).default([]),
+  baselineAt: z.string().datetime().optional(),
+  seatsActivatedAt: z.string().datetime().optional(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type Harness = z.infer<typeof HarnessSchema>;
+
+export const ChipSchema = z.object({
+  id: z.string(),
+  kind: ChipKindSchema,
+  name: z.string(),
+  description: z.string(),
+  whenToConsider: z.string(),
+  promptTemplate: z.string(),
+  tools: z.array(z.string()).default([]),
+  toolRequired: z.boolean().default(false),
+  goldPath: z.boolean().default(false),
+  flagForYou: z.boolean().default(false),
+  occupations: z.array(OccupationSchema).default([]),
+  coverageIntents: z.array(z.string()).default([]),
+});
+export type Chip = z.infer<typeof ChipSchema>;
+
+export function emptyHarness(now = new Date().toISOString()): Harness {
+  return HarnessSchema.parse({
+    version: HARNESS_VERSION,
+    catalogVersion: CATALOG_VERSION,
+    createdAt: now,
+    updatedAt: now,
+    baselineAt: now,
+    manager: {
+      title: "",
+      brief: {
+        done: "",
+        decideVsDelegate: "",
+        conflictPolicy: "",
+        voice: "",
+        nonNegotiables: [],
+      },
+    },
+    seats: [],
+    permissions: { canTouch: [] },
+    done: [],
+    project: {},
+  });
+}
+
+export function parseHarness(input: unknown): Harness {
+  return HarnessSchema.parse(input);
+}
+
+export function managerBriefIsFilled(manager: Manager): boolean {
+  const { brief } = manager;
+  const text = [
+    manager.title,
+    brief.done,
+    brief.decideVsDelegate,
+    brief.conflictPolicy,
+    brief.voice,
+    ...brief.nonNegotiables,
+  ]
+    .join(" ")
+    .trim();
+  return manager.title.trim().length > 0 && text.length > manager.title.trim().length;
+}
+
+export function seatedSeats(harness: Harness): Seat[] {
+  return harness.seats.filter((s) => s.placement === "seated");
+}
+
+export function benchSeats(harness: Harness): Seat[] {
+  return harness.seats.filter((s) => s.placement === "bench");
+}
+
+export function seatChipIds(seat: Seat): string[] {
+  return [seat.jobChip, ...seat.functionChips, ...seat.metadataChips];
+}
+
+export function harnessLooksFrontend(harness: Harness): boolean {
+  if (harness.project.occupation === "frontend") return true;
+  const stack = (harness.project.stack ?? "").toLowerCase();
+  if (/\b(react|css|html|tsx|frontend|ui)\b/.test(stack)) return true;
+  return harness.seats.some((s) => s.jobChip === "designer");
+}
+
+export function harnessHasChip(harness: Harness, chipId: string): boolean {
+  return harness.seats.some((s) => seatChipIds(s).includes(chipId));
+}
+
+export const TABLE_BLOCK_BEGIN = "<!-- BEGIN TABLE GENERATED — do not edit by hand. Source: .table/harness.json -->";
+export const TABLE_BLOCK_END = "<!-- END TABLE GENERATED -->";
+export const TABLE_CONSULT_BEGIN = "<!--table:consult";
+export const TABLE_CONSULT_END = "-->";

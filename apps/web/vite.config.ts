@@ -1,0 +1,23 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      "/api": "http://127.0.0.1:4780",
+    },
+  },
+  resolve: {
+    alias: {
+      "@table/schema": path.resolve(here, "../../packages/schema/src/index.ts"),
+      "@table/catalog": path.resolve(here, "../../packages/catalog/src/index.ts"),
+    },
+  },
+});

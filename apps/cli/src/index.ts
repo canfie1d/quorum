@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { applyCompile } from "@table/compiler";
+import { initHarness, readHarness, resolveRepo } from "./fs-store.js";
+import { startServer } from "./server.js";
+import { projectSnapshot } from "./snapshot.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, "../../..");
+
+function printHelp() {
+  const text = `
+Table — editor of record for a Claude Code project harness
+
+Usage:
+  table init [path]          Create .table/harness.json
+  table compile [path]       Compile harness to CLAUDE.md, agents, skill, hooks
+  table status [path]        Print setup health
+  table open [path]          Start the Team UI against a repo (default: demo fixture)
+  table help
+
+v1 is local. No auth. One user, one git repo.
+`.trim();
+  console.log(text);
+}
+
+function defaultDemo(): string {
+  return path.join(repoRoot, "fixtures/demo-frontend");
+}
+
+async function main(argv: string[]) {
+  const [cmd = "help", ...rest] = argv;
+  switch (cmd) {
+    case "help":
+    case "--help":
+    case "-h":
+      printHelp();
+      return;
+    case "init": {
+      const root = resolveRepo(rest[0]);
+      const harness = initHarness(root);
+      console.log(`Initialized Table harness at ${path.join(root, ".table/harness.json")}`);
+      console.log(`12 title: ${harness.manager.title || "(draft)"}`);
+      return;
+    }
+    case "compile": {
+      const root = resolveRepo(rest[0]);
+      const harness = readHarness(root);
+      const result = applyCompile(root, harness);
+      console.log(`Compiled ${result.written.length} files into ${root}`);
+      for (const file of result.written) console.log(`  ${file}`);
+      return;
+    }
+    case "status": {
+      const root = resolveRepo(rest[0]);
+      const snap = projectSnapshot(root);
+      console.log(`Repo: ${root}`);
+      console.log(`Health: ${snap.health.status}`);
+      for (const reason of snap.health.reasons) console.log(`  - ${reason.code}: ${reason.detail}`);
+      console.log(`Seats: ${snap.harness.seats.length}  Work prompts: ${snap.health.workPromptCount}`);
+      return;
+    }
+    case "open": {
+      const noWeb = rest.includes("--no-web");
+      const pathArg = rest.find((a) => !a.startsWith("-"));
+      const root = resolveRepo(pathArg || defaultDemo());
+      if (!fs.existsSync(path.join(root, ".table", "harness.json"))) {
+        initHarness(root);
+      }
+      const port = Number(process.env.TABLE_PORT || 4780);
+      await startServer({ root, port });
+      console.log(`Table API on http://127.0.0.1:${port}  repo=${root}`);
+      if (!noWeb) {
+        const webDir = path.resolve(here, "../../web");
+        const vite = spawn("pnpm", ["exec", "vite", "--port", "5173", "--strictPort"], {
+          cwd: webDir,
+          stdio: "inherit",
+          env: { ...process.env, TABLE_API: `http://127.0.0.1:${port}` },
+        });
+        vite.on("exit", (code) => {
+          if (code) process.exit(code);
+        });
+        console.log("Team canvas: http://127.0.0.1:5173");
+      }
+      return;
+    }
+    default:
+      console.error(`Unknown command: ${cmd}`);
+      printHelp();
+      process.exitCode = 1;
+  }
+}
+
+main(process.argv.slice(2)).catch((err) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+});

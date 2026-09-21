@@ -1,0 +1,6 @@
+{
+  "name": "demo-frontend",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Fake Claude Code frontend project used as Table's demo target"
+}

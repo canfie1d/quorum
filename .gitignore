@@ -1,0 +1,10 @@
+node_modules
+dist
+.DS_Store
+*.log
+.vite
+coverage
+.turbo
+apps/web/dist
+.table/tmp
+agent-tools

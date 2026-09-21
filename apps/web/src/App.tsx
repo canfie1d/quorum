@@ -40,6 +40,16 @@ export function App() {
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   }, []);
 
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      setHiring(false);
+      setInterview(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const harness = draft ?? snap?.harness;
   const seated = useMemo(() => harness?.seats.filter((s) => s.placement === "seated") ?? [], [harness]);
   const bench = useMemo(() => harness?.seats.filter((s) => s.placement === "bench") ?? [], [harness]);

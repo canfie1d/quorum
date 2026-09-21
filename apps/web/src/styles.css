@@ -530,8 +530,22 @@ button {
   background: #121814;
   border: 1px solid var(--line);
   border-radius: 20px;
-  padding: 28px;
+  padding: 28px 28px 0;
   box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-body {
+  overflow: auto;
+  padding-bottom: 12px;
+}
+
+.sheet-footer {
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(180deg, rgba(18, 24, 20, 0), #121814 28%);
+  padding: 16px 0 24px;
 }
 
 .progress {

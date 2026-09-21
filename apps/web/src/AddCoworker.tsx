@@ -61,8 +61,16 @@ export function AddCoworker({ catalog, onClose, onHire }: Props) {
   }
 
   return (
-    <div className="overlay" role="dialog" aria-label="Add coworker">
+    <div
+      className="overlay"
+      role="dialog"
+      aria-label="Add coworker"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="sheet">
+        <div className="sheet-body">
         <p className="eyebrow">Hire from catalog</p>
         <h2 style={{ fontFamily: "var(--serif)", marginTop: 0 }}>Add a coworker</h2>
         <p className="help">One job is required. Functions and metadata compose the seat. a11y is the gold-path chip.</p>
@@ -118,8 +126,9 @@ export function AddCoworker({ catalog, onClose, onHire }: Props) {
             </button>
           ))}
         </div>
+        </div>
         {preview ? (
-          <div className="preview">
+          <div className="preview sheet-footer">
             <p className="eyebrow">Preview</p>
             <div className="field">
               <label htmlFor="hire-name">Seat name</label>
@@ -190,7 +199,7 @@ export function AddCoworker({ catalog, onClose, onHire }: Props) {
             </div>
           </div>
         ) : (
-          <div className="row-actions">
+          <div className="sheet-footer row-actions">
             <button type="button" className="text-btn" onClick={onClose}>
               Cancel
             </button>

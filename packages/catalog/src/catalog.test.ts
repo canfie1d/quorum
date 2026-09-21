@@ -23,6 +23,16 @@ describe("catalog", () => {
     expect(seatPrompt(seat)).toContain("gold-path");
   });
 
+  it("names a QA + tests seat after the job, not the function", () => {
+    const seat = composeSeat({
+      id: "qa-1",
+      placement: "seated",
+      jobChip: "qa",
+      functionChips: ["tests"],
+    });
+    expect(seat.name).toBe("QA");
+  });
+
   it("labels HIPAA as flag-for-you, never approved", () => {
     const seat = composeSeat({
       id: "sec-1",

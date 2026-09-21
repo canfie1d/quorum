@@ -52,7 +52,6 @@ export function resolveChips(jobId: string, functionIds: string[], metadataIds: 
 export function defaultSeatName(job: Chip, functions: Chip[]): string {
   const gold = functions.find((f) => f.goldPath);
   if (gold) return gold.name;
-  if (functions.length === 1) return `${functions[0]!.name}`;
   return job.name;
 }
 

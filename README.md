@@ -97,11 +97,11 @@ North star: **reminder rate down**; **coverage when it should fire up** (UI-ish 
 
 v1 coverage heuristic: path/intent keywords (`tsx`/`css`/`ui` → a11y; copy/i18n/fr → i18n).
 
-## Catalog seed
+## Catalog
 
-Jobs: Designer, QA, Writer, Security, Architect.  
-Functions: a11y (gold path), tests, i18n, visual QA, brand, HIPAA/Legal (flag for you).  
-Metadata: English, French, React, CSS.
+Dozens of **jobs** (Designer through SRE, PM, Support, Data, …) and **functions** (a11y, tests, auth, performance, GDPR, …), plus language/stack metadata. One seat = one job + N functions + metadata.
+
+Default prompts are **stubs** (`STUB PROMPT — replace later`) except a handful of flagged templates (a11y, HIPAA/Legal/GDPR/SOC2/PCI/licenses). Fork a prompt on the seat to make it real. Compliance chips stay **flag for you**, never “approved.”
 
 ## Out of v1
 

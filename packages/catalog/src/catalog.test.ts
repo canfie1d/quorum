@@ -1,12 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { composeSeat, seatPrompt } from "./compose.js";
 import { answersToManager, suggestSeats, type InterviewAnswers } from "./interview.js";
-import { chipById } from "./chips.js";
+import { CATALOG_CHIPS, FUNCTIONS, JOBS, METADATA, chipById } from "./chips.js";
 
 describe("catalog", () => {
-  it("marks a11y as the gold-path function chip", () => {
+  it("ships dozens of unique jobs and functions with stub prompts", () => {
+    expect(JOBS.length).toBeGreaterThanOrEqual(40);
+    expect(FUNCTIONS.length).toBeGreaterThanOrEqual(40);
+    expect(METADATA.length).toBeGreaterThanOrEqual(20);
+    const ids = CATALOG_CHIPS.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const stubs = CATALOG_CHIPS.filter((c) => !["a11y", "hipaa", "legal", "gdpr", "soc2", "pci", "licenses"].includes(c.id));
+    expect(stubs.every((c) => c.promptTemplate.startsWith("STUB PROMPT"))).toBe(true);
+    expect(chipById("frontend")?.kind).toBe("job");
+    expect(chipById("sre")?.kind).toBe("job");
+    expect(chipById("performance")?.kind).toBe("function");
+    expect(chipById("auth")?.kind).toBe("function");
+  });
+
+  it("marks a11y as a gold-path function chip, not the whole catalog", () => {
     expect(chipById("a11y")?.goldPath).toBe(true);
     expect(chipById("a11y")?.toolRequired).toBe(true);
+    expect(FUNCTIONS.filter((c) => c.goldPath)).toHaveLength(1);
   });
 
   it("composes an a11y coworker from designer + a11y", () => {

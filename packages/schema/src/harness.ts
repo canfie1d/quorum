@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const CATALOG_VERSION = "1.0.0";
+export const CATALOG_VERSION = "1.1.0";
 export const HARNESS_VERSION = 1 as const;
 
 export const PlacementSchema = z.enum(["seated", "bench"]);
@@ -100,6 +100,7 @@ export const ChipSchema = z.object({
   id: z.string(),
   kind: ChipKindSchema,
   name: z.string(),
+  group: z.string().default("General"),
   description: z.string(),
   whenToConsider: z.string(),
   promptTemplate: z.string(),

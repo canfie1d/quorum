@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Chip } from "@table/schema";
-import { composePrompt, composeSeat, composeWhenToConsider, resolveChips } from "@table/catalog";
+import { composePrompt, composeSeat, composeWhenToConsider, groupChips, resolveChips } from "@table/catalog";
 import type { Seat } from "@table/schema";
 
 type Props = {
@@ -73,59 +73,34 @@ export function AddCoworker({ catalog, onClose, onHire }: Props) {
         <div className="sheet-body">
         <p className="eyebrow">Hire from catalog</p>
         <h2 style={{ fontFamily: "var(--serif)", marginTop: 0 }}>Add a coworker</h2>
-        <p className="help">One job is required. Functions and metadata compose the seat. a11y is the gold-path chip.</p>
+        <p className="help">
+          One job is required. Functions and metadata compose the seat. Prompts are stubs until you fork
+          them. Search to cut the list down.
+        </p>
         <input
           className="search"
           value={query}
           placeholder="Search jobs, functions, metadata"
           onChange={(e) => setQuery(e.target.value)}
         />
-        <p className="eyebrow">Jobs</p>
-        <div className="catalog-grid">
-          {jobs.map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              className={`catalog-card ${jobId === chip.id ? "on" : ""}`}
-              onClick={() => setJobId(chip.id)}
-            >
-              <b>{chip.name}</b>
-              <span className="help">{chip.description}</span>
-            </button>
-          ))}
-        </div>
-        <p className="eyebrow">Functions</p>
-        <div className="catalog-grid">
-          {functions.map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              className={`catalog-card ${functionIds.includes(chip.id) ? "on" : ""}`}
-              onClick={() => toggle(functionIds, chip.id, setFunctionIds)}
-            >
-              <b>
-                {chip.name}
-                {chip.goldPath ? " · gold" : ""}
-                {chip.flagForYou ? " · flag for you" : ""}
-              </b>
-              <span className="help">{chip.description}</span>
-            </button>
-          ))}
-        </div>
-        <p className="eyebrow">Metadata</p>
-        <div className="catalog-grid">
-          {metadata.map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              className={`catalog-card ${metadataIds.includes(chip.id) ? "on" : ""}`}
-              onClick={() => toggle(metadataIds, chip.id, setMetadataIds)}
-            >
-              <b>{chip.name}</b>
-              <span className="help">{chip.description}</span>
-            </button>
-          ))}
-        </div>
+        <ChipKindSection
+          title={`Jobs (${jobs.length})`}
+          chips={jobs}
+          selectedId={jobId}
+          onPick={(id) => setJobId(id)}
+        />
+        <ChipKindSection
+          title={`Functions (${functions.length})`}
+          chips={functions}
+          selectedIds={functionIds}
+          onToggle={(id) => toggle(functionIds, id, setFunctionIds)}
+        />
+        <ChipKindSection
+          title={`Metadata (${metadata.length})`}
+          chips={metadata}
+          selectedIds={metadataIds}
+          onToggle={(id) => toggle(metadataIds, id, setMetadataIds)}
+        />
         </div>
         {preview ? (
           <div className="preview sheet-footer">
@@ -211,5 +186,53 @@ export function AddCoworker({ catalog, onClose, onHire }: Props) {
 }
 
 function matches(chip: Chip, q: string): boolean {
-  return `${chip.name} ${chip.description} ${chip.id}`.toLowerCase().includes(q);
+  return `${chip.name} ${chip.description} ${chip.id} ${chip.group}`.toLowerCase().includes(q);
+}
+
+function ChipKindSection({
+  title,
+  chips,
+  selectedId,
+  selectedIds,
+  onPick,
+  onToggle,
+}: {
+  title: string;
+  chips: Chip[];
+  selectedId?: string | null;
+  selectedIds?: string[];
+  onPick?: (id: string) => void;
+  onToggle?: (id: string) => void;
+}) {
+  if (chips.length === 0) return null;
+  return (
+    <section>
+      <p className="eyebrow">{title}</p>
+      {groupChips(chips).map(({ group, chips: grouped }) => (
+        <div key={group}>
+          <p className="group-label">{group}</p>
+          <div className="catalog-grid">
+            {grouped.map((item) => {
+              const on = selectedId === item.id || Boolean(selectedIds?.includes(item.id));
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`catalog-card ${on ? "on" : ""}`}
+                  onClick={() => (onPick ? onPick(item.id) : onToggle?.(item.id))}
+                >
+                  <b>
+                    {item.name}
+                    {item.goldPath ? " · gold" : ""}
+                    {item.flagForYou ? " · flag for you" : ""}
+                  </b>
+                  <span className="help">{item.description}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
 }

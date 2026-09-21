@@ -5,6 +5,7 @@ export {
   CATALOG_CHIPS,
   chipById,
   chipsByKind,
+  groupChips,
   TOOL_REQUIRED_CHIP_IDS,
 } from "./chips.js";
 export {

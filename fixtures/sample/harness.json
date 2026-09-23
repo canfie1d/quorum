@@ -10,10 +10,12 @@
     "title": "Product lead",
     "brief": {
       "done": "Shipped, reviewed, and usable with a keyboard.",
-      "decideVsDelegate": "12 decides scope and ship call. Craft is delegated to seats.",
+      "decideVsDelegate": "The team lead decides scope and ship call. Craft is delegated to seats.",
       "conflictPolicy": "User harm wins. If a11y and polish conflict, a11y wins.",
       "voice": "Direct, short, no theater.",
-      "nonNegotiables": ["never skip a11y on UI"]
+      "nonNegotiables": [
+        "never skip a11y on UI"
+      ]
     },
     "interviewCompletedAt": "2026-09-21T12:00:00.000Z"
   },
@@ -21,30 +23,49 @@
     {
       "id": "a11y",
       "name": "A11y",
-      "placement": "seated",
       "jobChip": "designer",
-      "functionChips": ["a11y"],
-      "metadataChips": ["stack-react"],
+      "functionChips": [
+        "a11y"
+      ],
+      "metadataChips": [
+        "stack-react"
+      ],
       "whenToConsider": "When UI, CSS, components, forms, focus, or any user-facing view changes. Skip only with a concrete reason such as 'no UI'. When layout, visual hierarchy, interaction, or component design changes. When component structure, hooks, or React rendering is involved.",
       "weight": "stronglyConsider",
-      "tools": ["Read", "Grep", "Glob", "axe", "manual checklist"],
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "axe",
+        "manual checklist"
+      ],
       "promptMode": "template"
     },
     {
       "id": "qa",
       "name": "QA",
-      "placement": "seated",
       "jobChip": "qa",
-      "functionChips": ["tests"],
+      "functionChips": [
+        "tests"
+      ],
       "metadataChips": [],
       "whenToConsider": "When behavior, states, empty/error paths, or regressions could land. When logic, regressions, or user-visible behavior should be locked in with tests.",
       "weight": "consider",
-      "tools": ["Read", "Grep", "Glob", "Bash"],
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
       "promptMode": "template"
     }
   ],
   "permissions": {
-    "canTouch": ["src/", "Read", "Edit"]
+    "canTouch": [
+      "src/",
+      "Read",
+      "Edit"
+    ]
   },
   "done": [
     {

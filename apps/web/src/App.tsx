@@ -1,234 +1,587 @@
-import { useEffect, useMemo, useState } from "react";
-import type { Harness, Seat } from "@table/schema";
-import { CATALOG_CHIPS } from "@table/catalog";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { benchSeats, managerBriefIsFilled, managerPersonaText, rosterFocus, tableSeats, type Harness, type Seat } from "@table/schema";
 import {
-  addSeat,
+  CATALOG_CHIPS,
+  managerVisiblePrompt,
+  seatPrompt,
+  seatVisiblePrompt,
+  type InterviewResult,
+} from "@table/catalog";
+import {
+  addSeats,
+  addTeam,
   applyManager,
   fetchProject,
+  FileConsentRequired,
+  grantFileConsent,
   openRepo,
+  pickProjectDirectory,
   removeSeat,
   saveHarness,
   sendSkipFeedback,
   type ProjectSnapshot,
 } from "./api";
 import { AddCoworker } from "./AddCoworker";
-import { healthLabel } from "./format";
-import { CoworkerInspector, EmptyInspector, ManagerInspector } from "./Inspector";
-import { Interview } from "./Interview";
-import { ResultsStrip } from "./ResultsStrip";
+import { FileConsentDialog } from "./FileConsent";
+import { healthLabel, healthProofLabel, MANAGER_ID } from "./format";
+import { ResultsPanel, SetupTodos } from "./Inspector";
+import { LoadSheet } from "./LoadSheet";
 import { RoundTable } from "./RoundTable";
+import { SeatModal, type SeatModalTarget } from "./SeatModal";
 import { SkipFeedback } from "./SkipFeedback";
+import { withViewTransition, seatViewTransitionName } from "./viewTransition";
 
-type Selection = "12" | string | null;
+type Selection = typeof MANAGER_ID | string | null;
+type OpenSeat = "manager" | string | null;
 
 export function App() {
   const [snap, setSnap] = useState<ProjectSnapshot | null>(null);
+  const [booting, setBooting] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [path, setPath] = useState("");
-  const [selection, setSelection] = useState<Selection>("12");
+  const [selection, setSelection] = useState<Selection>(MANAGER_ID);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [hiring, setHiring] = useState(false);
-  const [interview, setInterview] = useState(false);
+  const [openSeat, setOpenSeat] = useState<OpenSeat>(null);
+  const [loadOpen, setLoadOpen] = useState(false);
+  const [loadClosing, setLoadClosing] = useState(false);
   const [draft, setDraft] = useState<Harness | null>(null);
+  const [fileAsk, setFileAsk] = useState<{ root: string } | null>(null);
+  const draftRef = useRef<Harness | null>(null);
+  const snapRef = useRef<ProjectSnapshot | null>(null);
+  const fileAskResolve = useRef<((ok: boolean) => void) | null>(null);
+  draftRef.current = draft;
+  snapRef.current = snap;
+
+  function requestFileConsent(root: string): Promise<boolean> {
+    fileAskResolve.current?.(false);
+    return new Promise((resolve) => {
+      fileAskResolve.current = resolve;
+      setFileAsk({ root });
+    });
+  }
+
+  function settleFileConsent(ok: boolean) {
+    const resolve = fileAskResolve.current;
+    fileAskResolve.current = null;
+    setFileAsk(null);
+    resolve?.(ok);
+  }
+
+  async function allowFileCreate(root: string): Promise<boolean> {
+    const ok = await requestFileConsent(root);
+    if (!ok) return false;
+    await grantFileConsent(root);
+    return true;
+  }
+
+  async function writeProject<T>(root: string, run: () => Promise<T>): Promise<T | null> {
+    try {
+      return await run();
+    } catch (err: unknown) {
+      if (!(err instanceof FileConsentRequired)) throw err;
+      const allowed = await allowFileCreate(err.root || root);
+      if (!allowed) return null;
+      return await run();
+    }
+  }
+
+  const openLoad = () => {
+    setLoadClosing(false);
+    setLoadOpen(true);
+  };
+
+  const closeLoad = () => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setLoadClosing(false);
+      setLoadOpen(false);
+      return;
+    }
+    setLoadClosing(true);
+  };
+
+  const finishLoadClose = () => {
+    setLoadClosing(false);
+    setLoadOpen(false);
+  };
 
   useEffect(() => {
-    void fetchProject()
-      .then((s) => {
+    let cancelled = false;
+    async function load(initial = false) {
+      try {
+        const s = await fetchProject();
+        if (cancelled) return;
+        setError(null);
         setSnap(s);
-        setDraft(s.harness);
         setPath(s.root);
-      })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+        const currentDraft = draftRef.current;
+        const currentSnap = snapRef.current;
+        const dirty =
+          Boolean(currentDraft) &&
+          Boolean(currentSnap) &&
+          JSON.stringify(currentDraft) !== JSON.stringify(currentSnap?.harness);
+        if (initial || !dirty) setDraft(s.harness);
+      } catch (err: unknown) {
+        if (initial && !cancelled && err instanceof FileConsentRequired) {
+          setPath(err.root);
+          setBooting(false);
+          const allowed = await allowFileCreate(err.root);
+          if (cancelled || !allowed) return;
+          try {
+            const opened = await openRepo(err.root);
+            if (cancelled) return;
+            setError(null);
+            setSnap(opened);
+            setDraft(opened.harness);
+            setPath(opened.root);
+          } catch (openErr: unknown) {
+            if (!cancelled) setError(openErr instanceof Error ? openErr.message : String(openErr));
+          }
+          return;
+        }
+        if (initial && !cancelled) setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (initial && !cancelled) setBooting(false);
+      }
+    }
+    void load(true);
+    const id = window.setInterval(() => void load(false), 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
   }, []);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
-      setHiring(false);
-      setInterview(false);
+      if (fileAsk) {
+        settleFileConsent(false);
+        return;
+      }
+      if (loadOpen) {
+        closeLoad();
+        return;
+      }
+      if (openSeat) {
+        collapseCard();
+        return;
+      }
+      if (hiring) {
+        setHiring(false);
+        return;
+      }
+      if (expandedId) {
+        collapseCard();
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [openSeat, hiring, expandedId, loadOpen, fileAsk]);
+
+  function collapseCard() {
+    withViewTransition(() => {
+      setOpenSeat(null);
+      setExpandedId(null);
+    }, "collapse");
+  }
+
+  useEffect(() => {
+    if (!expandedId || openSeat || hiring) return;
+    function onPointerDown(e: PointerEvent) {
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const card = document.querySelector(".seat.expanded, .manager.expanded");
+      if (card?.contains(target)) return;
+      // Another seat's click handler switches the open card. Closing on
+      // pointerdown would flush the DOM first and swallow that click.
+      if (target.closest(".seat-hit, .seat.empty")) return;
+      withViewTransition(() => setExpandedId(null), "collapse");
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [expandedId, openSeat, hiring]);
 
   const harness = draft ?? snap?.harness;
-  const seated = useMemo(() => harness?.seats.filter((s) => s.placement === "seated") ?? [], [harness]);
-  const bench = useMemo(() => harness?.seats.filter((s) => s.placement === "bench") ?? [], [harness]);
-  const selectedSeat = harness?.seats.find((s) => s.id === selection);
+  const seated = useMemo(() => (harness ? tableSeats(harness) : []), [harness]);
+  const benched = useMemo(() => (harness ? benchSeats(harness) : []), [harness]);
+  const focus = useMemo(() => {
+    if (!harness) return null;
+    const prompts = Object.fromEntries(harness.seats.map((s) => [s.id, seatPrompt(s)]));
+    const managerBrief = harness.manager.prompt?.trim() || managerPersonaText(harness.manager);
+    return rosterFocus({
+      seats: harness.seats,
+      prompts,
+      stats: snap?.results.seats,
+      managerBrief,
+    });
+  }, [harness, snap?.results.seats]);
+  const seatSpawnP = useMemo(() => {
+    if (!focus) return {};
+    return Object.fromEntries(focus.seats.map((s) => [s.seatId, s.spawnP]));
+  }, [focus]);
+  const seatFocus = useMemo(() => {
+    if (!focus) return {};
+    return Object.fromEntries(focus.seats.map((s) => [s.seatId, s]));
+  }, [focus]);
 
-  async function persist(next: Harness) {
-    const saved = await saveHarness(next);
+  async function persist(next: Harness): Promise<boolean> {
+    const root = snapRef.current?.root ?? path;
+    const saved = await writeProject(root, () => saveHarness(next));
+    if (!saved) return false;
     setSnap(saved);
     setDraft(saved.harness);
+    return true;
   }
 
   async function connect(target: string) {
+    const opened = await writeProject(target, () => openRepo(target));
+    if (!opened) return;
     setError(null);
-    const opened = await openRepo(target);
     setSnap(opened);
     setDraft(opened.harness);
     setPath(opened.root);
   }
 
+  async function chooseFolder() {
+    setError(null);
+    try {
+      const picked = await pickProjectDirectory(path || undefined);
+      if (!picked) return;
+      setPath(picked);
+      await connect(picked);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   if (!snap || !harness) {
+    if (booting && !fileAsk) return null;
     return (
       <div className="connect">
-        <p className="eyebrow">Table</p>
-        <h1>Sit at 12. Hire the harness.</h1>
+        <p className="eyebrow">Quorum</p>
+        <h1>Fill your seat. Then seat the table.</h1>
         <p className="help">
           v1 is local — pick a Claude Code project folder. No auth. The picture is how you manage the
           teammates.
         </p>
-        {error ? <p className="help">{error}</p> : <p className="help">Starting… if the API is down, enter a path.</p>}
+        {error ? (
+          <p className="help">{error}</p>
+        ) : (
+          <p className="help">Pick a folder. Quorum asks once before creating files there.</p>
+        )}
         <div className="connect-row">
           <input value={path} placeholder="/path/to/repo" onChange={(e) => setPath(e.target.value)} />
-          <button type="button" className="solid-btn" onClick={() => void connect(path)}>
+          <button type="button" className="solid-btn" onClick={() => void chooseFolder()}>
+            Choose folder
+          </button>
+          <button
+            type="button"
+            className="solid-btn"
+            onClick={() =>
+              void connect(path).catch((err: unknown) => {
+                setError(err instanceof Error ? err.message : String(err));
+              })
+            }
+          >
             Open
           </button>
         </div>
+        {fileAsk ? (
+          <FileConsentDialog
+            root={fileAsk.root}
+            onCreate={() => settleFileConsent(true)}
+            onCancel={() => settleFileConsent(false)}
+          />
+        ) : null}
       </div>
     );
   }
 
   const catalog = snap.catalog.length ? snap.catalog : CATALOG_CHIPS;
+  const table: Harness = harness;
+  const ownSeatFilled = managerBriefIsFilled(table.manager);
+  const modalTarget = modalTargetFor(openSeat, table);
+  const proofCount = healthProofLabel(snap.health.status, snap.results.proof);
+
+  const openManager = () => {
+    withViewTransition(() => {
+      setSelection(MANAGER_ID);
+      setOpenSeat("manager");
+    }, "expand");
+  };
+
+  const openCoworker = (id: string) => {
+    withViewTransition(() => {
+      setSelection(id);
+      setOpenSeat(id);
+    }, "expand");
+  };
+
+  const closeDetails = () => {
+    collapseCard();
+  };
+
+  const toggleManager = () => {
+    withViewTransition(
+      () => {
+        setSelection(MANAGER_ID);
+        setExpandedId((current) => (current === MANAGER_ID ? null : MANAGER_ID));
+      },
+      expandedId === MANAGER_ID ? "collapse" : "expand",
+    );
+  };
+
+  const toggleCoworker = (id: string) => {
+    withViewTransition(
+      () => {
+        setSelection(id);
+        setExpandedId((current) => (current === id ? null : id));
+      },
+      expandedId === id ? "collapse" : "expand",
+    );
+  };
+
+  const requestHire = async () => {
+    if (!managerBriefIsFilled(table.manager)) {
+      openManager();
+      return;
+    }
+    if (!managerBriefIsFilled(snap.harness.manager)) {
+      const saved = await persist(table);
+      if (!saved) return;
+    }
+    setHiring(true);
+  };
+
+  const setModalPrompt = (next: string) => {
+    if (!modalTarget) return;
+    if (modalTarget.kind === "manager") {
+      setDraft({ ...table, manager: { ...table.manager, prompt: next } });
+      return;
+    }
+    setDraft({
+      ...table,
+      seats: table.seats.map((s) =>
+        s.id === modalTarget.seat.id ? { ...s, promptMode: "fork", promptBody: next } : s,
+      ),
+    });
+  };
+
+  const setModalSeat = (seat: Seat) => {
+    setDraft({
+      ...table,
+      seats: table.seats.map((s) => (s.id === seat.id ? seat : s)),
+    });
+  };
+
+  const setModalManager = (manager: typeof table.manager) => {
+    setDraft({ ...table, manager });
+  };
+
+  const dropSeat = async (id: string) => {
+    const s = await writeProject(snap.root, () => removeSeat(id));
+    if (!s) return;
+    setSnap(s);
+    setDraft(s.harness);
+    setSelection(MANAGER_ID);
+    setExpandedId(null);
+    setOpenSeat(null);
+  };
+
+  const applyInterview = async (result: InterviewResult) => {
+    if (result.manager) {
+      const manager = {
+        ...table.manager,
+        ...result.manager,
+        prompt: result.prompt,
+        interviewCompletedAt: new Date().toISOString(),
+      };
+      setDraft({
+        ...table,
+        manager,
+        project: { ...table.project, ...result.project },
+      });
+      const s = await writeProject(snap.root, () => applyManager(manager, result.project));
+      if (!s) return;
+      setSnap(s);
+      setDraft(s.harness);
+      setSelection(MANAGER_ID);
+      return;
+    }
+    if (!modalTarget || modalTarget.kind !== "seat") return;
+    const current = table.seats.find((s) => s.id === modalTarget.seat.id);
+    if (!current) return;
+    const nextSeat: Seat = {
+      ...current,
+      promptMode: "fork",
+      promptBody: result.prompt,
+      whenToConsider: result.seat?.whenToConsider?.trim() || current.whenToConsider,
+      weight: result.seat?.weight ?? current.weight,
+    };
+    const nextHarness: Harness = {
+      ...table,
+      seats: table.seats.map((s) => (s.id === nextSeat.id ? nextSeat : s)),
+    };
+    setDraft(nextHarness);
+    await persist(nextHarness);
+  };
 
   return (
     <div className="app">
       <header className="topbar">
         <div className="wordmark">
-          <h1>Table</h1>
-          <p>{snap.root}</p>
+          <h1>Quorum</h1>
         </div>
         <div className="top-actions">
-          <span className="health-pin" data-status={snap.health.status} title={snap.health.reasons.map((r) => r.detail).join("\n")}>
+          <span
+            className="health-pin"
+            data-status={snap.health.status}
+            tabIndex={0}
+            aria-label={`${healthLabel(snap.health.status)}${proofCount ? ` ${proofCount}` : ""}`}
+            aria-describedby="health-pin-tip"
+          >
             <i />
             {healthLabel(snap.health.status)}
+            {proofCount ? <span className="health-count">{proofCount}</span> : null}
+            <span className="health-tip" id="health-pin-tip" role="tooltip">
+              <ResultsPanel health={snap.health} results={snap.results} />
+            </span>
           </span>
-          <button type="button" className="ghost-btn" onClick={() => setInterview(true)}>
-            Interview
-          </button>
-          <button type="button" className="solid-btn" onClick={() => setHiring(true)}>
-            Add coworker
-          </button>
         </div>
       </header>
-      <ResultsStrip results={snap.results} />
       <div className="stage">
         <div className="canvas">
+          {snap.health.reasons.length > 0 ? (
+            <div className="canvas-notes">
+              <SetupTodos reasons={snap.health.reasons} />
+            </div>
+          ) : null}
           <RoundTable
-            title={harness.manager.title}
+            title={table.manager.title}
+            root={snap.root}
             seated={seated}
+            benched={benched}
             ghosts={snap.lighting.ghosts}
             selectedId={selection}
+            expandedId={expandedId}
+            detailId={openSeat}
             litSeatIds={snap.lighting.litSeatIds}
             skippedSeatIds={snap.lighting.skippedSeatIds}
-            onSelectManager={() => setSelection("12")}
-            onSelectSeat={(id) => setSelection(id)}
+            seatJevMeta={snap.lighting.seatJevMeta ?? {}}
+            seatSpawnP={seatSpawnP}
+            managerPromptBlurb={blurb(managerVisiblePrompt(table.manager))}
+            ownSeatFilled={ownSeatFilled}
+            onSelectManager={toggleManager}
+            onSelectSeat={toggleCoworker}
+            onOpenManagerPrompt={openManager}
+            onOpenPrompt={openCoworker}
+            onCloseCard={collapseCard}
+            onSelectEmptySeat={() => void requestHire()}
+            onOpenRoot={connect}
+            onOpenLoad={openLoad}
+            loadOpen={loadOpen}
           />
-          <div className="bench">
-            <span className="bench-label">Bench</span>
-            {bench.length === 0 ? <span className="help">empty</span> : null}
-            {bench.map((seat) => (
-              <button
-                key={seat.id}
-                type="button"
-                className={`bench-chip ${selection === seat.id ? "selected" : ""}`}
-                data-state={snap.lighting.litSeatIds.includes(seat.id) ? "lit" : "idle"}
-                onClick={() => setSelection(seat.id)}
-              >
-                {seat.name}
-              </button>
-            ))}
-            <button type="button" className="add-chip" onClick={() => setHiring(true)}>
-              + coworker
-            </button>
-          </div>
         </div>
-        {selection === "12" ? (
-          <ManagerInspector
-            manager={harness.manager}
-            onChange={(manager) => setDraft({ ...harness, manager })}
-            onSave={() => void persist(harness)}
-          />
-        ) : selectedSeat ? (
-          <CoworkerInspector
-            seat={selectedSeat}
-            catalog={catalog}
-            onChange={(seat) =>
-              setDraft({
-                ...harness,
-                seats: harness.seats.map((s) => (s.id === seat.id ? seat : s)),
-              })
-            }
-            onSave={() => void persist(harness)}
-            onRemove={() =>
-              void removeSeat(selectedSeat.id).then((s) => {
-                setSnap(s);
-                setDraft(s.harness);
-                setSelection("12");
-              })
-            }
-          />
-        ) : (
-          <EmptyInspector harness={harness} />
-        )}
       </div>
-      {snap.health.reasons.length > 0 ? (
-        <ul className="reason-list">
-          {snap.health.reasons.slice(0, 4).map((r) => (
-            <li key={r.code}>{r.detail}</li>
-          ))}
-        </ul>
-      ) : null}
       <SkipFeedback
         pending={snap.results.pendingSkipFeedback}
-        seatName={(id) => harness.seats.find((s) => s.id === id)?.name ?? id}
+        seatName={(id) => table.seats.find((s) => s.id === id)?.name ?? id}
         onAnswer={(item, markedWrong) =>
-          void sendSkipFeedback({ runId: item.runId, seatId: item.seatId, markedWrong }).then((s) => {
+          void writeProject(snap.root, () =>
+            sendSkipFeedback({ runId: item.runId, seatId: item.seatId, markedWrong }),
+          ).then((s) => {
+            if (!s) return;
             setSnap(s);
             setDraft(s.harness);
           })
         }
       />
-      {hiring ? (
+      {hiring && ownSeatFilled ? (
         <AddCoworker
           catalog={catalog}
+          title={table.manager.title}
+          occupation={table.project.occupation}
+          existingJobChips={table.seats.map((s) => s.jobChip)}
+          currentSeats={table.seats}
           onClose={() => setHiring(false)}
           onHire={(input) =>
-            void addSeat(input).then((s) => {
+            void writeProject(snap.root, () => addSeats([input])).then((s) => {
+              if (!s) return;
               setSnap(s);
               setDraft(s.harness);
               setHiring(false);
-              const hired = s.harness.seats.at(-1);
-              if (hired) setSelection(hired.id);
+              const hiredId = s.hired?.[0] ?? s.harness.seats.at(-1)?.id;
+              if (hiredId) toggleCoworker(hiredId);
+            })
+          }
+          onHireTeam={(teamId) =>
+            void writeProject(snap.root, () => addTeam(teamId)).then((s) => {
+              if (!s) return;
+              setSnap(s);
+              setDraft(s.harness);
+              setHiring(false);
+              const hiredId = s.hired?.[0] ?? s.harness.seats.at(-1)?.id;
+              if (hiredId) toggleCoworker(hiredId);
             })
           }
         />
       ) : null}
-      {interview ? (
-        <Interview
-          onClose={() => setInterview(false)}
-          onApplyManager={async (manager, project) => {
-            const s = await applyManager(manager, project);
-            setSnap(s);
-            setDraft(s.harness);
-            setSelection("12");
-          }}
-          onAcceptSeat={async (seat: Seat) => {
-            const s = await addSeat({
-              name: seat.name,
-              placement: seat.placement,
-              jobChip: seat.jobChip,
-              functionChips: seat.functionChips,
-              metadataChips: seat.metadataChips,
-              weight: seat.weight,
-              promptMode: seat.promptMode,
-              promptBody: seat.promptBody,
-            });
-            setSnap(s);
-            setDraft(s.harness);
-          }}
+      {loadOpen && focus ? (
+        <LoadSheet live={focus} closing={loadClosing} onClose={closeLoad} onClosed={finishLoadClose} />
+      ) : null}
+      {modalTarget ? (
+        <SeatModal
+          key={openSeat ?? "seat"}
+          target={modalTarget}
+          prompt={modalPrompt(modalTarget)}
+          transitionName={openSeat ? seatViewTransitionName(openSeat) : undefined}
+          onChangePrompt={setModalPrompt}
+          onChangeSeat={setModalSeat}
+          onChangeManager={setModalManager}
+          onSave={() => persist(table).then((saved) => {
+            if (saved) collapseCard();
+          })}
+          onClose={closeDetails}
+          onRemove={modalTarget.kind === "seat" ? () => void dropSeat(modalTarget.seat.id) : undefined}
+          onInterviewComplete={(result) => void applyInterview(result)}
+          focusSeat={modalTarget.kind === "seat" ? seatFocus[modalTarget.seat.id] : undefined}
+        />
+      ) : null}
+      {fileAsk ? (
+        <FileConsentDialog
+          root={fileAsk.root}
+          onCreate={() => settleFileConsent(true)}
+          onCancel={() => settleFileConsent(false)}
         />
       ) : null}
     </div>
   );
+}
+
+function modalTargetFor(openSeat: OpenSeat, harness: Harness): SeatModalTarget | null {
+  if (openSeat === "manager") return { kind: "manager", manager: harness.manager };
+  if (!openSeat) return null;
+  const seat = harness.seats.find((s) => s.id === openSeat);
+  return seat ? { kind: "seat", seat } : null;
+}
+
+function modalPrompt(target: SeatModalTarget): string {
+  switch (target.kind) {
+    case "manager":
+      return managerVisiblePrompt(target.manager);
+    case "seat":
+      return seatVisiblePrompt(target.seat);
+    default: {
+      const _exhaustive: never = target;
+      return _exhaustive;
+    }
+  }
+}
+
+function blurb(text: string, max = 120): string {
+  const trimmed = text.replace(/\s+/g, " ").trim();
+  if (!trimmed) return "";
+  if (trimmed.length <= max) return trimmed;
+  return `${trimmed.slice(0, max).trim()}…`;
 }

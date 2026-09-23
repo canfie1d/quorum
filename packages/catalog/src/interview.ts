@@ -1,10 +1,55 @@
-import type { Manager, Occupation, Seat } from "@table/schema";
-import { composeSeat } from "./compose.js";
+import { distinctManagerTitle, type Manager, type Occupation, type Seat, type Weight } from "@table/schema";
+import { chipById } from "./chips.js";
+import { seatPrompt } from "./compose.js";
 
-export type InterviewAnswers = {
-  product: string;
-  title: string;
-  occupation: Occupation;
+export const INTERVIEW_MAX_TURNS = 6;
+
+export type InterviewSubject =
+  | { kind: "manager" }
+  | {
+      kind: "seat";
+      name: string;
+      jobChip: string;
+      functionChips: string[];
+      metadataChips: string[];
+    };
+
+export type InterviewChoice = {
+  id: string;
+  label: string;
+};
+
+export type InterviewResult = {
+  prompt: string;
+  manager?: Pick<Manager, "title" | "brief" | "prompt">;
+  project?: { occupation?: Occupation };
+  seat?: { whenToConsider?: string; weight?: Weight };
+};
+
+type RoleChoice = InterviewChoice & {
+  title?: string;
+  occupation?: Occupation;
+};
+
+type RoleFact = {
+  value: string;
+  label: string;
+  title?: string;
+  occupation?: Occupation;
+};
+
+export type InterviewState = {
+  subject: InterviewSubject;
+  turnCount: number;
+  maxTurns: number;
+  role?: RoleFact;
+  history: Array<{ agentText: string; choiceLabel: string }>;
+  current: { agentText: string; options: InterviewChoice[] } | null;
+  status: "asking" | "thinking" | "complete";
+  result?: InterviewResult;
+};
+
+export type InterviewAgentBrief = {
   done: string;
   decideVsDelegate: string;
   conflictPolicy: string;
@@ -12,204 +57,333 @@ export type InterviewAnswers = {
   nonNegotiables: string[];
 };
 
-export const INTERVIEW_QUESTIONS: Array<{
-  id: keyof InterviewAnswers | "nonNegotiableText";
+export type InterviewAgentReply = {
+  done: boolean;
+  question: string;
+  options: InterviewChoice[];
   prompt: string;
-  hint: string;
-  kind: "text" | "occupation" | "list";
-}> = [
-  {
-    id: "product",
-    prompt: "What are you building?",
-    hint: "One line. The table cares about the work, not the pitch deck.",
-    kind: "text",
-  },
-  {
-    id: "title",
-    prompt: "What's your job at 12 o'clock?",
-    hint: "Product lead, founder, eng manager — how should teammates address the manager brief.",
-    kind: "text",
-  },
-  {
-    id: "occupation",
-    prompt: "What kind of project is this?",
-    hint: "Frontend is the v1 occupation wedge. That pulls a11y into the gap check.",
-    kind: "occupation",
-  },
-  {
-    id: "done",
-    prompt: "What does done look like for a change?",
-    hint: "Shipped, reviewed, accessible, tested — say it in your words.",
-    kind: "text",
-  },
-  {
-    id: "decideVsDelegate",
-    prompt: "What do you decide vs hand off?",
-    hint: "12 answers to the user. Teammates consult. Where's the line on this project?",
-    kind: "text",
-  },
-  {
-    id: "conflictPolicy",
-    prompt: "If teammates disagree, who wins?",
-    hint: "User harm, ship date, taste — pick a conflict policy.",
-    kind: "text",
-  },
-  {
-    id: "voice",
-    prompt: "How should 12 sound?",
-    hint: "Direct, warm, terse, teaching — this is the manager voice, not a brand slogan.",
-    kind: "text",
-  },
-  {
-    id: "nonNegotiableText",
-    prompt: "What must never be skipped?",
-    hint: "These become routing weight (never skip a11y on UI), not a second agent.",
-    kind: "list",
-  },
-];
+  title: string;
+  occupation: Occupation;
+  brief: InterviewAgentBrief;
+  whenToConsider: string;
+  weight: Weight;
+};
 
-export function answersToManager(answers: InterviewAnswers): Manager {
-  return {
-    title: answers.title.trim() || "Manager",
-    brief: {
-      done: answers.done.trim(),
-      decideVsDelegate: answers.decideVsDelegate.trim(),
-      conflictPolicy: answers.conflictPolicy.trim(),
-      voice: answers.voice.trim(),
-      nonNegotiables: answers.nonNegotiables.map((s) => s.trim()).filter(Boolean),
+const OCCUPATIONS: readonly Occupation[] = ["frontend", "engineering", "other"];
+const WEIGHTS: readonly Weight[] = ["consider", "stronglyConsider"];
+
+export const INTERVIEW_AGENT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    done: { type: "boolean" },
+    question: { type: "string" },
+    options: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          id: { type: "string" },
+          label: { type: "string" },
+        },
+        required: ["id", "label"],
+      },
     },
-    interviewCompletedAt: new Date().toISOString(),
+    prompt: { type: "string" },
+    title: { type: "string" },
+    occupation: { type: "string", enum: [...OCCUPATIONS] },
+    brief: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        done: { type: "string" },
+        decideVsDelegate: { type: "string" },
+        conflictPolicy: { type: "string" },
+        voice: { type: "string" },
+        nonNegotiables: { type: "array", items: { type: "string" } },
+      },
+      required: ["done", "decideVsDelegate", "conflictPolicy", "voice", "nonNegotiables"],
+    },
+    whenToConsider: { type: "string" },
+    weight: { type: "string", enum: [...WEIGHTS] },
+  },
+  required: [
+    "done",
+    "question",
+    "options",
+    "prompt",
+    "title",
+    "occupation",
+    "brief",
+    "whenToConsider",
+    "weight",
+  ],
+} as const;
+
+export function managerVisiblePrompt(manager: Manager): string {
+  if (manager.prompt?.trim()) return manager.prompt.trim();
+  const b = manager.brief;
+  const lines: string[] = [];
+  const title = distinctManagerTitle(manager.title);
+  if (title) lines.push(`Title: ${title}`);
+  if (b.done.trim()) lines.push(`Done looks like: ${b.done.trim()}`);
+  if (b.decideVsDelegate.trim()) lines.push(`Decide vs delegate: ${b.decideVsDelegate.trim()}`);
+  if (b.conflictPolicy.trim()) lines.push(`Conflict policy: ${b.conflictPolicy.trim()}`);
+  if (b.voice.trim()) lines.push(`Voice: ${b.voice.trim()}`);
+  if (b.nonNegotiables.length > 0) {
+    lines.push(`Never skip:\n${b.nonNegotiables.map((n) => `- ${n}`).join("\n")}`);
+  }
+  return lines.join("\n\n");
+}
+
+export function seatVisiblePrompt(seat: Seat): string {
+  return seatPrompt(seat).trim();
+}
+
+export function startInterview(subject: InterviewSubject): InterviewState {
+  const base: InterviewState = {
+    subject,
+    turnCount: 0,
+    maxTurns: INTERVIEW_MAX_TURNS,
+    history: [],
+    current: null,
+    status: "thinking",
+  };
+  if (subject.kind === "seat") return base;
+  return {
+    ...base,
+    status: "asking",
+    current: {
+      agentText: "Which best fits your job title?",
+      options: roleChoices().map(({ id, label }) => ({ id, label })),
+    },
   };
 }
 
-export type SuggestedSeat = {
-  seat: Seat;
-  why: string;
-  goldPath: boolean;
-};
+export function answerInterview(state: InterviewState, choiceId: string): InterviewState {
+  if (state.status !== "asking" || !state.current) return state;
+  const picked = state.current.options.find((opt) => opt.id === choiceId);
+  if (!picked) return state;
 
-function wantsA11y(answers: InterviewAnswers): boolean {
-  const blob = `${answers.done} ${answers.nonNegotiables.join(" ")}`.toLowerCase();
-  return answers.occupation === "frontend" || /\b(a11y|accessib)/.test(blob);
+  const role = state.turnCount === 0 ? roleChoices().find((opt) => opt.id === choiceId) : undefined;
+  const turnCount = state.turnCount + 1;
+  return {
+    ...state,
+    turnCount,
+    role: role
+      ? {
+          value: role.id,
+          label: role.label,
+          title: role.title,
+          occupation: role.occupation,
+        }
+      : state.role,
+    history: [...state.history, { agentText: state.current.agentText, choiceLabel: picked.label }],
+    current: null,
+    status: "thinking",
+  };
 }
 
-function wantsQa(answers: InterviewAnswers): boolean {
-  const blob = `${answers.done} ${answers.nonNegotiables.join(" ")}`.toLowerCase();
-  return /\b(test|qa|regression|quality)\b/.test(blob) || answers.occupation === "frontend";
+export function interviewAgentPrompt(state: InterviewState): { system: string; user: string } {
+  const remaining = Math.max(0, state.maxTurns - state.turnCount);
+  const seat = state.subject.kind === "seat" ? seatContext(state.subject) : null;
+  const lines = [
+    seat
+      ? `Seat: ${seat.name}, the ${seat.jobName}. ${seat.description}`.trim()
+      : "Seat: the user's own chair, the team lead.",
+    seat && seat.functionNames.length > 0 ? `Functions: ${seat.functionNames.join(", ")}` : "",
+    `Questions remaining: ${remaining}`,
+    state.role
+      ? `Job title they chose: ${state.role.label}${state.role.title ? ` (title: ${state.role.title})` : ""}`
+      : "",
+    state.role?.occupation ? `Occupation hint: ${state.role.occupation}` : "Occupation hint: none",
+    "",
+    state.history.length === 0
+      ? "No answers yet. Ask the first question about this job."
+      : state.history.map((turn) => `Interviewer: ${turn.agentText}\nPerson: ${turn.choiceLabel}`).join("\n\n"),
+    remaining === 0 ? "\nNo questions remain. Set done to true and write the prompt." : "",
+  ];
+  return { system: AGENT_SYSTEM, user: lines.filter((line) => line !== "").join("\n") };
 }
 
-function wantsWriter(answers: InterviewAnswers): boolean {
-  const blob = `${answers.product} ${answers.done}`.toLowerCase();
-  return /\b(copy|content|docs|writer|voice)\b/.test(blob);
-}
-
-function wantsSecurity(answers: InterviewAnswers): boolean {
-  const blob = `${answers.product} ${answers.done} ${answers.nonNegotiables.join(" ")}`.toLowerCase();
-  return /\b(auth|security|payment|secret|hipaa|privacy)\b/.test(blob);
-}
-
-function wantsI18n(answers: InterviewAnswers): boolean {
-  const blob = `${answers.product} ${answers.done} ${answers.nonNegotiables.join(" ")}`.toLowerCase();
-  return /\b(i18n|french|locale|translation|l10n)\b/.test(blob);
-}
-
-function stronglyIf(answers: InterviewAnswers, needle: RegExp): "consider" | "stronglyConsider" {
-  const blob = answers.nonNegotiables.join(" ").toLowerCase();
-  return needle.test(blob) ? "stronglyConsider" : "consider";
-}
-
-export function suggestSeats(answers: InterviewAnswers): SuggestedSeat[] {
-  const out: SuggestedSeat[] = [];
-  const now = Date.now();
-  let i = 0;
-  const id = () => `suggest-${now}-${i++}`;
-
-  if (wantsA11y(answers)) {
-    const weight = stronglyIf(answers, /\ba11y|accessib/);
-    out.push({
-      goldPath: true,
-      why: "Frontend / UI work without a11y is a gap. This is the gold-path chip — sit it.",
-      seat: composeSeat({
-        id: id(),
-        name: "A11y",
-        placement: "seated",
-        jobChip: "designer",
-        functionChips: ["a11y"],
-        metadataChips: answers.occupation === "frontend" ? ["stack-react"] : [],
-        weight: weight === "consider" ? "stronglyConsider" : weight,
-      }),
-    });
+export function applyAgentReply(state: InterviewState, reply: unknown): InterviewState {
+  if (state.status !== "thinking") return state;
+  const parsed = parseReply(reply);
+  const remaining = state.maxTurns - state.turnCount;
+  if (!parsed.done && remaining <= 0) {
+    throw new Error("The interviewer asked another question after the last turn.");
   }
-
-  if (wantsQa(answers)) {
-    out.push({
-      goldPath: false,
-      why: "Someone should try to break the change before 12 calls it done.",
-      seat: composeSeat({
-        id: id(),
-        placement: "seated",
-        jobChip: "qa",
-        functionChips: ["tests"],
-        weight: stronglyIf(answers, /\btest|qa/),
-      }),
-    });
-  }
-
-  if (wantsWriter(answers)) {
-    out.push({
-      goldPath: false,
-      why: "Copy is in the work. Writer on the bench unless you live in strings.",
-      seat: composeSeat({
-        id: id(),
-        placement: "bench",
-        jobChip: "writer",
-        functionChips: wantsI18n(answers) ? ["i18n"] : [],
-      }),
-    });
-  } else if (wantsI18n(answers) && out[0]) {
-    const first = out[0].seat;
-    if (!first.functionChips.includes("i18n")) {
-      out[0] = {
-        ...out[0],
-        seat: composeSeat({
-          ...first,
-          functionChips: [...first.functionChips, "i18n"],
-          metadataChips: [...first.metadataChips, "language-fr"],
-        }),
-        why: `${out[0].why} i18n added because locale/copy showed up in the brief.`,
-      };
+  if (!parsed.done) {
+    const options = parsed.options
+      .map((opt) => ({ id: opt.id.trim(), label: opt.label.trim() }))
+      .filter((opt) => opt.id && opt.label);
+    if (!parsed.question.trim() || options.length < 2) {
+      throw new Error("The interviewer didn't ask a question.");
     }
+    return {
+      ...state,
+      status: "asking",
+      current: { agentText: parsed.question.trim(), options },
+    };
   }
 
-  if (wantsSecurity(answers)) {
-    const hipaa = /\bhipaa|phi|patient\b/i.test(
-      `${answers.product} ${answers.nonNegotiables.join(" ")}`,
-    );
-    out.push({
-      goldPath: false,
-      why: hipaa
-        ? "HIPAA is a function chip on Security — flagged for you, never approved."
-        : "Auth/secrets/payments showed up. Security should at least sit on the bench.",
-      seat: composeSeat({
-        id: id(),
-        placement: "bench",
-        jobChip: "security",
-        functionChips: hipaa ? ["hipaa"] : [],
-      }),
-    });
-  }
-
-  if (answers.occupation === "engineering" && !out.some((s) => s.seat.jobChip === "architect")) {
-    out.push({
-      goldPath: false,
-      why: "Engineering-shaped work. Architect on the bench for structure, not ceremony.",
-      seat: composeSeat({
-        id: id(),
-        placement: "bench",
-        jobChip: "architect",
-      }),
-    });
-  }
-
-  return out;
+  const prompt = parsed.prompt.trim();
+  if (!prompt) throw new Error("The interviewer finished without a prompt.");
+  return {
+    ...state,
+    status: "complete",
+    current: null,
+    result: resultFromReply(state, parsed, prompt),
+  };
 }
+
+function resultFromReply(state: InterviewState, reply: InterviewAgentReply, prompt: string): InterviewResult {
+  if (state.subject.kind === "seat") {
+    return {
+      prompt,
+      seat: {
+        whenToConsider: reply.whenToConsider.trim() || undefined,
+        weight: reply.weight,
+      },
+    };
+  }
+  const title = jobTitle(state.role?.title) || jobTitle(reply.title);
+  const occupation = occupationFor(state, reply.occupation);
+  const brief = {
+    done: reply.brief.done.trim(),
+    decideVsDelegate: reply.brief.decideVsDelegate.trim(),
+    conflictPolicy: reply.brief.conflictPolicy.trim(),
+    voice: reply.brief.voice.trim(),
+    nonNegotiables: reply.brief.nonNegotiables.map((item) => item.trim()).filter(Boolean),
+  };
+  return {
+    prompt,
+    manager: { title, brief, prompt },
+    project: occupation ? { occupation } : undefined,
+  };
+}
+
+function occupationFor(state: InterviewState, fromAgent: Occupation): Occupation | undefined {
+  if (state.role?.value === "role/other") return fromAgent;
+  if (state.role?.occupation) return state.role.occupation;
+  return fromAgent;
+}
+
+function jobTitle(title: string | undefined): string {
+  const distinct = distinctManagerTitle(title);
+  if (distinct.toLowerCase() === "other") return "";
+  return distinct;
+}
+
+function parseReply(reply: unknown): InterviewAgentReply {
+  if (!reply || typeof reply !== "object") throw new Error("The interviewer didn't answer.");
+  const row = reply as Record<string, unknown>;
+  const occupation = OCCUPATIONS.find((item) => item === row.occupation);
+  const weight = WEIGHTS.find((item) => item === row.weight);
+  const brief = row.brief;
+  if (typeof row.done !== "boolean" || !occupation || !weight || !brief || typeof brief !== "object") {
+    throw new Error("The interviewer didn't answer.");
+  }
+  const card = brief as Record<string, unknown>;
+  if (
+    typeof row.question !== "string" ||
+    typeof row.prompt !== "string" ||
+    typeof row.title !== "string" ||
+    typeof row.whenToConsider !== "string" ||
+    typeof card.done !== "string" ||
+    typeof card.decideVsDelegate !== "string" ||
+    typeof card.conflictPolicy !== "string" ||
+    typeof card.voice !== "string" ||
+    !Array.isArray(card.nonNegotiables) ||
+    !Array.isArray(row.options)
+  ) {
+    throw new Error("The interviewer didn't answer.");
+  }
+  const options = row.options.map((opt) => {
+    if (!opt || typeof opt !== "object") throw new Error("The interviewer didn't answer.");
+    const choice = opt as Record<string, unknown>;
+    if (typeof choice.id !== "string" || typeof choice.label !== "string") {
+      throw new Error("The interviewer didn't answer.");
+    }
+    return { id: choice.id, label: choice.label };
+  });
+  const nonNegotiables = card.nonNegotiables.map((item) => {
+    if (typeof item !== "string") throw new Error("The interviewer didn't answer.");
+    return item;
+  });
+  return {
+    done: row.done,
+    question: row.question,
+    options,
+    prompt: row.prompt,
+    title: row.title,
+    occupation,
+    brief: {
+      done: card.done,
+      decideVsDelegate: card.decideVsDelegate,
+      conflictPolicy: card.conflictPolicy,
+      voice: card.voice,
+      nonNegotiables,
+    },
+    whenToConsider: row.whenToConsider,
+    weight,
+  };
+}
+
+function roleChoices(): RoleChoice[] {
+  return [
+    { id: "role/team-lead", label: "Team lead" },
+    { id: "role/product-lead", label: "Product lead", title: "Product lead", occupation: "other" },
+    { id: "role/founder", label: "Founder", title: "Founder", occupation: "other" },
+    {
+      id: "role/eng-manager",
+      label: "Engineering manager",
+      title: "Engineering manager",
+      occupation: "engineering",
+    },
+    { id: "role/tech-lead", label: "Tech lead", title: "Tech lead", occupation: "engineering" },
+    { id: "role/designer", label: "Designer", title: "Designer", occupation: "frontend" },
+    {
+      id: "role/frontend",
+      label: "Frontend engineer",
+      title: "Frontend engineer",
+      occupation: "frontend",
+    },
+    { id: "role/other", label: "Other", occupation: "other" },
+  ];
+}
+
+function seatContext(subject: Extract<InterviewSubject, { kind: "seat" }>) {
+  const job = chipById(subject.jobChip);
+  const functions = subject.functionChips
+    .map((id) => chipById(id))
+    .filter((chip): chip is NonNullable<typeof chip> => Boolean(chip));
+  return {
+    name: subject.name,
+    jobName: job?.name ?? subject.jobChip,
+    description: job?.description ?? "",
+    functionNames: functions.map((chip) => chip.name),
+  };
+}
+
+const AGENT_SYSTEM = `You interview one person to write the prompt for their seat at a table of coding agents. Ask about the job: what done means, what they keep versus hand to teammates, how they should sound, and what must not be skipped. Do not ask what they are building, and do not mention the project.
+
+Every question is multiple choice, with 2 to 4 options. Each option is a specific answer. Write the question only, with no lead-in such as "Got it".
+
+The next question follows their last answer. Do not recite a fixed questionnaire. If they chose Other for a job title, ask which title is closest and offer specific titles. Do not address them as "other".
+
+When you know enough to write the prompt, or when no questions remain, set done to true and write the prompt. When done is true, question is empty and options is empty.
+
+Team lead prompt:
+- Start with "You are the team lead of this table."
+- Add "Your title is {title}." only for a real job besides team lead. Never use Other or Team lead as that title.
+- Then short lines for what done looks like, what they keep versus hand off, conflict, and voice.
+- End with "You answer to the user. Teammates consult you. Do not invent a personality beyond this brief."
+
+Coworker prompt:
+- They report to the team lead and do not address the user.
+- Name the seat and the job. Say when to consider them, what they watch, and what a miss looks like.
+- Keep it short enough to sit in the team lead's answer.
+
+Copy an occupation hint when one is given. Otherwise choose frontend, engineering, or other. Fill brief from what they said. whenToConsider and weight describe a coworker; weight is consider or stronglyConsider. Use empty strings when a field does not apply.`;

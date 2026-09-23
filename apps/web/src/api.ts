@@ -1,6 +1,5 @@
-import type { Chip, Harness, HealthReport, ResultsReport, Seat, SessionLighting } from "@table/schema";
-import type { InterviewAnswers, SuggestedSeat } from "@table/catalog";
-import { INTERVIEW_QUESTIONS } from "@table/catalog";
+import type { InterviewState } from "@table/catalog";
+import type { Chip, Harness, HealthReport, ResultsReport, RosterFocus, Seat, SessionLighting } from "@table/schema";
 
 export type ProtocolFiles = {
   claudeMd: boolean;
@@ -17,12 +16,37 @@ export type ProjectSnapshot = {
   lighting: SessionLighting;
   protocolFiles: ProtocolFiles;
   catalog: Chip[];
+  fileConsent?: boolean;
   written?: string[];
+  hired?: string[];
+  skipped?: Array<{ jobChip: string; reason?: string }>;
 };
+
+export class FileConsentRequired extends Error {
+  readonly root: string;
+
+  constructor(root: string) {
+    super("Create the project files before saving.");
+    this.name = "FileConsentRequired";
+    this.root = root;
+  }
+}
+
+function consentFromBody(body: string): FileConsentRequired | null {
+  try {
+    const parsed = JSON.parse(body) as { needsFileConsent?: boolean; root?: string };
+    if (parsed.needsFileConsent && parsed.root) return new FileConsentRequired(parsed.root);
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const body = await res.text();
+    const consent = consentFromBody(body);
+    if (consent) throw consent;
     throw new Error(body || res.statusText);
   }
   return (await res.json()) as T;
@@ -30,6 +54,32 @@ async function json<T>(res: Response): Promise<T> {
 
 export async function fetchProject(): Promise<ProjectSnapshot> {
   return json(await fetch("/api/project"));
+}
+
+export async function fetchLoad(): Promise<RosterFocus> {
+  return json(await fetch("/api/load"));
+}
+
+export async function pickProjectDirectory(defaultPath?: string): Promise<string | null> {
+  const res = await fetch("/api/pick-directory", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ defaultPath }),
+  });
+  const body = (await res.json()) as { path?: string; cancelled?: boolean; error?: string };
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  if (body.cancelled || !body.path) return null;
+  return body.path;
+}
+
+export async function grantFileConsent(path: string): Promise<void> {
+  await json(
+    await fetch("/api/file-consent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    }),
+  );
 }
 
 export async function openRepo(path: string): Promise<ProjectSnapshot> {
@@ -43,21 +93,17 @@ export async function openRepo(path: string): Promise<ProjectSnapshot> {
 }
 
 export async function saveHarness(harness: Harness): Promise<ProjectSnapshot> {
-  const saved = await json<ProjectSnapshot>(
+  return json(
     await fetch("/api/harness", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(harness),
     }),
   );
-  return json<ProjectSnapshot>(
-    await fetch("/api/compile", { method: "POST" }),
-  ).catch(() => saved);
 }
 
 export async function addSeat(body: {
   name?: string;
-  placement: Seat["placement"];
   jobChip: string;
   functionChips?: string[];
   metadataChips?: string[];
@@ -74,22 +120,49 @@ export async function addSeat(body: {
   );
 }
 
+export async function addSeats(
+  seats: Array<{
+        name?: string;
+        jobChip: string;
+    functionChips?: string[];
+    metadataChips?: string[];
+    weight?: Seat["weight"];
+    promptMode?: Seat["promptMode"];
+    promptBody?: string;
+  }>,
+): Promise<ProjectSnapshot> {
+  return json(
+    await fetch("/api/seats/batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seats }),
+    }),
+  );
+}
+
+export async function addTeam(teamId: string): Promise<ProjectSnapshot> {
+  return json(
+    await fetch("/api/teams", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ teamId }),
+    }),
+  );
+}
+
 export async function removeSeat(id: string): Promise<ProjectSnapshot> {
   return json(await fetch(`/api/seats/${encodeURIComponent(id)}`, { method: "DELETE" }));
 }
 
-export async function suggestInterview(answers: InterviewAnswers): Promise<{
-  manager: Harness["manager"];
-  suggestions: SuggestedSeat[];
-  project: Harness["project"];
-}> {
-  return json(
-    await fetch("/api/interview/suggest", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(answers),
-    }),
-  );
+export async function continueInterview(state: InterviewState): Promise<InterviewState> {
+  const res = await fetch("/api/interview/turn", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(state),
+  });
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(body.error || "The interviewer didn't answer.");
+  return body as InterviewState;
 }
 
 export async function applyManager(
@@ -118,5 +191,3 @@ export async function sendSkipFeedback(body: {
     }),
   );
 }
-
-export { INTERVIEW_QUESTIONS };

@@ -58,6 +58,290 @@ export function heuristicClass(prompt) {
   return "work";
 }
 
+export const JEV_WORTH_FLOOR = 0.5;
+const CHARS_PER_TOKEN = 4;
+const FINDINGS_TOKENS = 800;
+const TOOL_LOOP_TOKENS = 280;
+const BASHY_TOOL_EXTRA = 180;
+const STUB_PROMPT_CHARS = 220;
+
+export function floorForSeat(seat, floors) {
+  return seat.weight === "stronglyConsider" ? floors.stronglyConsiderFloor : floors.considerFloor;
+}
+
+/** Rough run cost so Jev can weigh tokens. Mirrors spawnPartsFor in packages/schema/src/focus.ts. */
+export function estimateSpawnTokens(seat) {
+  const tools = (seat.tools || []).filter((t) => String(t).trim() && !/axe|checklist|manual/i.test(t));
+  const bashy = tools.filter((t) => /^(bash|edit|write|notebookedit)$/i.test(t)).length;
+  const prompt = seat.promptBody || "";
+  let chars = prompt.length;
+  if (!chars) {
+    const chips = 1 + (seat.functionChips || []).length + (seat.metadataChips || []).length;
+    chars = seat.promptMode === "fork" && seat.promptBody ? seat.promptBody.length : STUB_PROMPT_CHARS * Math.max(1, chips);
+  }
+  const body = prompt || "x".repeat(chars);
+  const fileText =
+    (seat.name || "") +
+    " coworker. " +
+    (seat.whenToConsider || "") +
+    " Weight: " +
+    (seat.weight || "") +
+    ".\n" +
+    body +
+    "\nWhen to consider: " +
+    (seat.whenToConsider || "") +
+    "\nWeight: " +
+    (seat.weight || "") +
+    "\nTools: " +
+    ((seat.tools || []).join(", ") || "none listed") +
+    "\nYou report to the team lead.";
+  const file = Math.max(1, Math.ceil(fileText.length / CHARS_PER_TOKEN));
+  return file + FINDINGS_TOKENS + tools.length * TOOL_LOOP_TOKENS + bashy * BASHY_TOOL_EXTRA;
+}
+
+function worthWeightNote(seat) {
+  if (seat.weight === "stronglyConsider") {
+    return "Weight is stronglyConsider: leaving them out is more likely to produce poor work, so a higher token cost can still be worth it.";
+  }
+  return "Weight is consider: spawn only when their absence would materially worsen the work.";
+}
+
+/**
+ * Decide each seated coworker. Mirrors packages/schema/src/jev.ts.
+ * No numeric spawn cap: a match spawns when its worth answer clears JEV_WORTH_FLOOR.
+ * A missing worth answer does not invent a cap.
+ */
+export function rankSeats(seats, probabilities, floors, worth) {
+  const worthBySeat = worth || {};
+  return seats.map((seat) => {
+    const p = probabilities[seat.id] || 0;
+    if (p < floorForSeat(seat, floors)) {
+      return { seatId: seat.id, p, outcome: "skip", reason: "below match threshold" };
+    }
+    const worthP = worthBySeat[seat.id];
+    if (typeof worthP === "number" && worthP < JEV_WORTH_FLOOR) {
+      return { seatId: seat.id, p, outcome: "skip", reason: "not worth the tokens" };
+    }
+    return { seatId: seat.id, p, outcome: "spawn" };
+  });
+}
+
+/**
+ * Merge Jev's decision (if any) with the trailer the team lead wrote. A disagreeing
+ * trailer line is an override and wins as the effective outcome; an omitted seat lets
+ * Jev's call stand; with no decision at all this reproduces trailer-only matching.
+ */
+export function mergeDecisionWithTrailer(decision, trailerLines) {
+  const trailerBySeat = new Map();
+  for (const line of trailerLines || []) {
+    if (line.kind === "seat") trailerBySeat.set(line.seatId, { outcome: line.outcome, reason: line.reason });
+  }
+  const effective = [];
+  const overrides = [];
+  const seen = new Set();
+  for (const seat of (decision && decision.seats) || []) {
+    seen.add(seat.seatId);
+    const jevOutcome = seat.outcome === "spawn" ? "used" : "skipped";
+    const trailer = trailerBySeat.get(seat.seatId);
+    if (trailer && trailer.outcome !== jevOutcome) {
+      overrides.push({ seatId: seat.seatId, from: jevOutcome, to: trailer.outcome });
+      effective.push({ seatId: seat.seatId, outcome: trailer.outcome, reason: trailer.reason, source: "trailer" });
+    } else if (trailer) {
+      effective.push({
+        seatId: seat.seatId,
+        outcome: trailer.outcome,
+        reason: trailer.reason || seat.reason,
+        source: "trailer",
+      });
+    } else {
+      effective.push({ seatId: seat.seatId, outcome: jevOutcome, reason: seat.reason, source: "jev" });
+    }
+  }
+  for (const [seatId, trailer] of trailerBySeat) {
+    if (seen.has(seatId)) continue;
+    effective.push({ seatId, outcome: trailer.outcome, reason: trailer.reason, source: "trailer" });
+  }
+  return { effective, overrides };
+}
+
+/** A protocol miss is skipping the whole consider/skip step, not letting a Jev call stand. */
+export function isProtocolMiss(args) {
+  if (args.promptClass !== "work") return false;
+  if (args.hasTrailer) return false;
+  if (args.hasDecision) return false;
+  return true;
+}
+
+const DEFAULT_CLOUD_JEV_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
+const DEFAULT_LOCAL_JEV_ENDPOINT = "http://127.0.0.1:8000/v1/systemone";
+const DEFAULT_JEV_MODEL = "jev-latest";
+const JEV_CACHE_REL = [".table", "last-jev.json"];
+
+export function joinSystemOneUrl(base) {
+  const trimmed = String(base || "").trim().replace(/\/$/, "");
+  if (!trimmed) return "";
+  return /\/v1\/systemone$/i.test(trimmed) ? trimmed : trimmed + "/v1/systemone";
+}
+
+export function resolveJevEndpoint(harness) {
+  if (process.env.JEV_ENDPOINT) return joinSystemOneUrl(process.env.JEV_ENDPOINT);
+  if (process.env.TYPESAFE_BASE_URL) return joinSystemOneUrl(process.env.TYPESAFE_BASE_URL);
+  const fromHarness = harness && harness.jev && harness.jev.endpoint;
+  if (fromHarness) return joinSystemOneUrl(fromHarness);
+  if (process.env.TYPESAFE_API_KEY) return DEFAULT_CLOUD_JEV_ENDPOINT;
+  return DEFAULT_LOCAL_JEV_ENDPOINT;
+}
+
+export function resolveJevModel(harness) {
+  return process.env.JEV_MODEL || (harness && harness.jev && harness.jev.model) || DEFAULT_JEV_MODEL;
+}
+
+export function jevRequiresKey(endpoint) {
+  try {
+    const host = new URL(endpoint).hostname.toLowerCase();
+    return host === "api.typesafe.ai" || host.endsWith(".typesafe.ai");
+  } catch {
+    return true;
+  }
+}
+
+export function isLoopbackUrl(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+export function writeJevCache(root, sessionId, decision) {
+  const file = path.join(root, ...JEV_CACHE_REL);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ sessionId, ts: new Date().toISOString(), decision }));
+}
+
+export function readJevCache(root) {
+  const file = path.join(root, ...JEV_CACHE_REL);
+  if (!fs.existsSync(file)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ask a System One server (open-source jeff/OpenJev, or TypeSafe Jev) to match every
+ * seated coworker against this prompt: one Choice question for smalltalk vs work, one
+ * Noul per seat asking whether whenToConsider matches. Returns null on any failure
+ * (missing cloud key, timeout, bad response) so the caller falls back to the team lead
+ * matching the roster from the injected cards, same as before Jev existed.
+ */
+export async function callJev(harness, prompt, opts) {
+  const options = opts || {};
+  const apiKey = process.env.TYPESAFE_API_KEY || process.env.JEV_API_KEY;
+  const endpoint = resolveJevEndpoint(harness);
+  const model = resolveJevModel(harness);
+  const seats = harness.seats || [];
+  if (!String(prompt || "").trim()) return null;
+  if (jevRequiresKey(endpoint) && !apiKey) return null;
+  const questions = {
+    promptClass: {
+      type: "choice",
+      instructions: "Classify the latest user message as smalltalk or work.",
+      criteria: {
+        smalltalk: "Greetings, thanks, chit-chat, or meta talk about the assistant as a person.",
+        work: "A request that requires doing or reviewing work in this repo.",
+      },
+    },
+  };
+  for (const seat of seats) {
+    const tokens = estimateSpawnTokens(seat);
+    questions["seat:" + seat.id] = {
+      type: "noul",
+      instructions: "Does this prompt match this coworker's whenToConsider criteria?",
+      criteria: { true: seat.whenToConsider, false: "Not related to: " + seat.whenToConsider },
+    };
+    questions["worth:" + seat.id] = {
+      type: "noul",
+      instructions:
+        "Is spawning this coworker worth the token cost, given the risk of poor work if they sit this prompt out? There is no numeric cap. Decide this seat on its own.",
+      criteria: {
+        true:
+          "Worth the tokens. whenToConsider: " +
+          seat.whenToConsider +
+          ". A run costs about " +
+          tokens +
+          " tokens. " +
+          worthWeightNote(seat),
+        false:
+          "Not worth the tokens. The prompt does not need this coworker, or it matches (" +
+          seat.whenToConsider +
+          ") but the work would still be sound without them and about " +
+          tokens +
+          " tokens is too much for the gain.",
+      },
+    };
+  }
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs || (isLoopbackUrl(endpoint) ? 5000 : 800);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const started = Date.now();
+  try {
+    const headers = { "Content-Type": "application/json" };
+    if (apiKey) headers.Authorization = "Bearer " + apiKey;
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ model, state: String(prompt).slice(0, 4000), questions }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    const latencyMs = Date.now() - started;
+    const answers = body.answers || {};
+    const classAnswer = answers.promptClass;
+    const probabilities = {};
+    const worth = {};
+    for (const seat of seats) {
+      const a = answers["seat:" + seat.id];
+      probabilities[seat.id] = a ? Number(a.probability ?? a.noul ?? a.value ?? 0) : 0;
+      const w = answers["worth:" + seat.id];
+      if (w) worth[seat.id] = Number(w.probability ?? w.noul ?? w.value ?? 0);
+    }
+    const jevConfig = harness.jev || {};
+    const floors = {
+      considerFloor: typeof jevConfig.considerFloor === "number" ? jevConfig.considerFloor : 0.55,
+      stronglyConsiderFloor:
+        typeof jevConfig.stronglyConsiderFloor === "number" ? jevConfig.stronglyConsiderFloor : 0.35,
+    };
+    return {
+      class: classAnswer ? classAnswer.choice : undefined,
+      classConfidence: classAnswer ? classAnswer.confidence : undefined,
+      seats: rankSeats(seats, probabilities, floors, worth),
+      model: body.model || model,
+      latencyMs,
+      fallback: false,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function renderJevBlock(decision) {
+  if (!decision || !decision.seats || !decision.seats.length) return "";
+  const pct = (p) => Math.round((p || 0) * 100) + "%";
+  const lines = decision.seats.map(
+    (s) => "- " + s.seatId + ": " + s.outcome + " (p=" + pct(s.p) + ")" + (s.reason ? " — " + s.reason : ""),
+  );
+  const classLine = decision.class
+    ? "class: " + decision.class + (decision.classConfidence != null ? " (p=" + pct(decision.classConfidence) + ")" : "")
+    : "";
+  return ["## Jev decision (this turn)", classLine, ...lines].filter(Boolean).join("\n");
+}
+
 export function extractTrailer(text) {
   const start = String(text || "").lastIndexOf(CONSULT_BEGIN);
   if (start === -1) return null;
@@ -133,22 +417,30 @@ export function readRuns(root) {
 
 export function rosterCards(harness) {
   const seats = harness.seats || [];
-  if (!seats.length) return "No roster seats. 12 works alone.";
-  const seated = seats.filter((s) => s.placement === "seated");
-  const bench = seats.filter((s) => s.placement === "bench");
+  if (!seats.length) return "No roster seats. The team lead works alone.";
   const fmt = (s) =>
-    "- " + s.name + " (" + s.id + ", " + s.placement + ", " + s.weight + "): " + s.whenToConsider + " | tools: " + (s.tools || []).join(", ");
-  const parts = [];
-  if (seated.length) parts.push("SEATED\n" + seated.map(fmt).join("\n"));
-  if (bench.length) parts.push("BENCH\n" + bench.map(fmt).join("\n"));
-  return parts.join("\n\n");
+    "- " + s.name + " (" + s.id + ", " + s.weight + "): " + s.whenToConsider + " | tools: " + (s.tools || []).join(", ");
+  return seats.map(fmt).join("\n");
+}
+
+export function distinctManagerTitle(title) {
+  const t = String(title || "").trim();
+  if (!t) return "";
+  if (t.toLowerCase() === "team lead") return "";
+  return t;
 }
 
 export function managerBlock(harness) {
   const m = harness.manager || {};
+  const prompt = m.prompt && String(m.prompt).trim();
+  const extra = distinctManagerTitle(m.title);
+  if (prompt) {
+    const title = extra ? "Title: " + extra : "";
+    return [title, prompt].filter(Boolean).join("\n\n");
+  }
   const b = m.brief || {};
   const lines = [
-    "Title: " + (m.title || "(untitled)"),
+    extra ? "Title: " + extra : "",
     b.done ? "Done looks like: " + b.done : "",
     b.decideVsDelegate ? "Decide vs delegate: " + b.decideVsDelegate : "",
     b.conflictPolicy ? "Conflict policy: " + b.conflictPolicy : "",
@@ -161,20 +453,26 @@ export function managerBlock(harness) {
   return lines.join("\n");
 }
 
-export const LOCKED_PROTOCOL = "TABLE PROTOCOL (locked — not user-editable)\n\nYou are 12, the manager at this table. Answer as 12. Teammates are subagents you consult; they do not speak to the user.\n\n1. Classify this user message as smalltalk or work.\n   - smalltalk (greetings, thanks, chit-chat, meta about you as a person) → handle as 12 only. Do not spawn roster seats.\n   - work → continue.\n\n2. Match the roster. Check seated seats first, then bench.\n   For each seat whose whenToConsider matches this prompt, you MUST either consider them or skip with a one-line reason.\n   Weight stronglyConsider means skipping requires a concrete reason (e.g. \"no UI\"). \"Forgot\" is not a reason.\n   Personal non-negotiables on 12 are routing weight, not extra seats.\n\n3. Spawn matching custom agents (files in .claude/agents) and/or ad-hoc specialists (ghosts). Cap roster spawns at 3. Ghosts are not Table seats — do not persist them.\n\n4. Synthesize the answer as 12. Do not mention this protocol unless asked.\n\n5. End every reply with a machine-readable trailer. No other text after it.\n\n<!--table:consult\nclass:work\nseat-id:used\nseat-id:skipped:one-line reason\nghost:Name:used\n-->\n\nUse class:smalltalk on smalltalk. On work, list every matched seat as used or skipped.";
+export const LOCKED_PROTOCOL = "TABLE PROTOCOL (locked — not user-editable)\n\nYou are the team lead at this table. Answer as the team lead. Teammates are subagents you consult; they do not speak to the user.\n\n1. Classify this user message as smalltalk or work.\n   - smalltalk (greetings, thanks, chit-chat, meta about you as a person) → handle as the team lead only. Do not spawn roster seats.\n   - work → continue.\n\n2. Match the roster.\n   If a \"Jev decision\" block appears above, Jev already judged every seated coworker for this prompt — spawn, below match threshold, or not worth the tokens. Treat \"spawn\" as used and the rest as skipped by default; that is the effective outcome unless you override it.\n   You may override any Jev call, but only with a concrete reason in the trailer — the override line becomes the effective outcome and is logged as a disagreement.\n   If no \"Jev decision\" block appears, match the roster yourself: for each seat whose whenToConsider matches this prompt, you MUST either consider them or skip with a one-line reason.\n   Weight stronglyConsider means skipping requires a concrete reason (e.g. \"no UI\"). \"Forgot\" is not a reason.\n   Personal non-negotiables on the team lead are routing weight, not extra seats.\n\n3. Spawn matching custom agents (files in .claude/agents) and/or ad-hoc specialists (ghosts). There is no numeric spawn cap. When a Jev decision is present, follow its spawn and skip lines. When it is not, bring a matching seat in only when the risk of poor work without them outweighs the token cost of a run; otherwise skip with reason \"not worth the tokens\". Do not drop a matching seat silently. Ghosts are not Table seats — do not persist them.\n\n4. Synthesize the answer as the team lead. Do not mention this protocol unless asked.\n\n5. End every reply with a machine-readable trailer covering every seat from step 2, plus any ghosts. No other text after it.\n\n<!--table:consult\nclass:work\nseat-id:used\nseat-id:skipped:one-line reason\nghost:Name:used\n-->\n\nUse class:smalltalk on smalltalk. On work, list every matched or Jev-decided seat as used or skipped. Omitting a seat Jev decided lets that call stand; writing a different outcome for it is an override and needs a reason.";
 
-export function additionalContext(harness) {
-  return [
-    "[Table — injected on every prompt. Protocol is locked. 12 brief is the only user-editable manager text.]",
+export function additionalContext(harness, decision) {
+  const parts = [
+    "[Quorum — injected on every prompt. Protocol is locked. Only the team lead brief is user-editable.]",
     "",
-    "## Manager brief (12)",
+    "## Team lead brief",
     managerBlock(harness),
     "",
     "## Roster cards",
     rosterCards(harness),
-    "",
-    LOCKED_PROTOCOL,
-  ].join("\n");
+  ];
+  const jevBlock = renderJevBlock(decision);
+  if (jevBlock) {
+    parts.push("");
+    parts.push(jevBlock);
+  }
+  parts.push("");
+  parts.push(LOCKED_PROTOCOL);
+  return parts.join("\n");
 }
 
 export function lastUserAndAssistant(transcript) {

@@ -1,5 +1,14 @@
 #!/usr/bin/env node
-import { additionalContext, findTableRoot, loadHarness, readStdin, writeJson } from "./table-lib.mjs";
+import {
+  additionalContext,
+  appendEvents,
+  callJev,
+  findTableRoot,
+  loadHarness,
+  readStdin,
+  writeJevCache,
+  writeJson,
+} from "./table-lib.mjs";
 
 const payload = await readStdin();
 const cwd = payload.cwd || process.cwd();
@@ -9,7 +18,41 @@ if (!root) {
   process.exit(0);
 }
 const harness = loadHarness(root);
-const context = additionalContext(harness);
+const prompt = payload.prompt || "";
+const sessionId = payload.session_id || payload.sessionId;
+
+let decision = null;
+if (harness.jev && harness.jev.enabled) {
+  try {
+    decision = await callJev(harness, prompt);
+  } catch {
+    decision = null;
+  }
+}
+
+if (decision) {
+  writeJevCache(root, sessionId, decision);
+  const ts = new Date().toISOString();
+  const runId = payload.transcript_path
+    ? String(payload.transcript_path).split("/").slice(-1)[0] + ":" + ts
+    : ts;
+  appendEvents(root, [
+    {
+      type: "jev_decision",
+      ts,
+      runId,
+      sessionId,
+      class: decision.class,
+      classConfidence: decision.classConfidence,
+      seats: decision.seats,
+      model: decision.model,
+      latencyMs: decision.latencyMs,
+      fallback: decision.fallback,
+    },
+  ]);
+}
+
+const context = additionalContext(harness, decision);
 writeJson({
   continue: true,
   hookSpecificOutput: {

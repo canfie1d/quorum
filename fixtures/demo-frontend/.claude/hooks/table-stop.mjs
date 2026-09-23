@@ -6,9 +6,12 @@ import {
   excerpt,
   findTableRoot,
   heuristicClass,
+  isProtocolMiss,
   lastUserAndAssistant,
   loadHarness,
+  mergeDecisionWithTrailer,
   parseTrailer,
+  readJevCache,
   readRuns,
   readStdin,
 } from "./table-lib.mjs";
@@ -51,8 +54,13 @@ if (transcriptPath && fs.existsSync(transcriptPath)) {
 }
 
 const parsed = parseTrailer(assistant);
+const cached = readJevCache(root);
+const decision =
+  cached && cached.decision && (!sessionId || !cached.sessionId || cached.sessionId === sessionId)
+    ? cached.decision
+    : null;
 const guessed = heuristicClass(user);
-const promptClass = parsed?.class || guessed;
+const promptClass = (parsed && parsed.class) || (decision && decision.class) || guessed;
 
 events.push({
   type: "prompt_class",
@@ -63,26 +71,40 @@ events.push({
   promptExcerpt: excerpt(user),
 });
 
-if (promptClass === "work" && !parsed) {
+if (isProtocolMiss({ promptClass, hasTrailer: Boolean(parsed), hasDecision: Boolean(decision) })) {
   events.push({ type: "protocol_miss", ts, runId, sessionId });
+}
+
+const merged = mergeDecisionWithTrailer(decision, parsed ? parsed.lines : []);
+for (const override of merged.overrides) {
+  events.push({
+    type: "consult_override",
+    ts,
+    runId,
+    sessionId,
+    seatId: override.seatId,
+    from: override.from,
+    to: override.to,
+    source: "trailer",
+  });
+}
+for (const entry of merged.effective) {
+  events.push({
+    type: "consult",
+    ts,
+    runId,
+    sessionId,
+    seatId: entry.seatId,
+    outcome: entry.outcome,
+    reason: entry.reason,
+  });
+  if (entry.outcome === "used") {
+    events.push({ type: "spawn", ts, runId, sessionId, kind: "roster", name: entry.seatId });
+  }
 }
 
 if (parsed) {
   for (const line of parsed.lines) {
-    if (line.kind === "seat") {
-      events.push({
-        type: "consult",
-        ts,
-        runId,
-        sessionId,
-        seatId: line.seatId,
-        outcome: line.outcome,
-        reason: line.reason,
-      });
-      if (line.outcome === "used") {
-        events.push({ type: "spawn", ts, runId, sessionId, kind: "roster", name: line.seatId });
-      }
-    }
     if (line.kind === "ghost") {
       events.push({
         type: "spawn",

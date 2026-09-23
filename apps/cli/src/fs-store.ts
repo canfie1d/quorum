@@ -27,7 +27,7 @@ export function runsPath(root: string): string {
 export function readHarness(root: string): Harness {
   const file = harnessPath(root);
   if (!fs.existsSync(file)) {
-    throw new Error(`No Table harness at ${file}. Run table init.`);
+    throw new Error(`No Quorum harness at ${file}. Run table init.`);
   }
   return parseHarness(JSON.parse(fs.readFileSync(file, "utf8")));
 }

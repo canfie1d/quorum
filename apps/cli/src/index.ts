@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { applyCompile } from "@table/compiler";
+import { proofCaption } from "@table/schema";
+import { grantFileConsent } from "./file-consent.js";
 import { initHarness, readHarness, resolveRepo } from "./fs-store.js";
 import { startServer } from "./server.js";
 import { projectSnapshot } from "./snapshot.js";
@@ -13,7 +14,7 @@ const repoRoot = path.resolve(here, "../../..");
 
 function printHelp() {
   const text = `
-Table — editor of record for a Claude Code project harness
+Quorum — editor of record for a Claude Code project harness
 
 Usage:
   table init [path]          Create .table/harness.json
@@ -41,13 +42,16 @@ async function main(argv: string[]) {
       return;
     case "init": {
       const root = resolveRepo(rest[0]);
-      const harness = initHarness(root);
-      console.log(`Initialized Table harness at ${path.join(root, ".table/harness.json")}`);
-      console.log(`12 title: ${harness.manager.title || "(draft)"}`);
+      grantFileConsent(root);
+      initHarness(root);
+      const snap = projectSnapshot(root);
+      console.log(`Initialized Quorum harness at ${path.join(root, ".table/harness.json")}`);
+      console.log(`Team lead title: ${snap.harness.manager.title || "(draft)"}`);
       return;
     }
     case "compile": {
       const root = resolveRepo(rest[0]);
+      grantFileConsent(root);
       const harness = readHarness(root);
       const result = applyCompile(root, harness);
       console.log(`Compiled ${result.written.length} files into ${root}`);
@@ -58,21 +62,26 @@ async function main(argv: string[]) {
       const root = resolveRepo(rest[0]);
       const snap = projectSnapshot(root);
       console.log(`Repo: ${root}`);
+      const { proof } = snap.results;
       console.log(`Health: ${snap.health.status}`);
+      console.log(`  ${proofCaption(snap.health.status, proof)}`);
       for (const reason of snap.health.reasons) console.log(`  - ${reason.code}: ${reason.detail}`);
-      console.log(`Seats: ${snap.harness.seats.length}  Work prompts: ${snap.health.workPromptCount}`);
+      console.log(
+        `Seats: ${snap.harness.seats.length}  Work prompts: ${proof.workPrompts}/${proof.needed}  Trailers: ${proof.trailers}`,
+      );
+      for (const slice of snap.results.coverage) {
+        const trust = proof.enough ? "" : " (unproven)";
+        console.log(`  Coverage: ${slice.label} ${slice.considered}/${slice.applicable}${trust}`);
+      }
       return;
     }
     case "open": {
       const noWeb = rest.includes("--no-web");
       const pathArg = rest.find((a) => !a.startsWith("-"));
       const root = resolveRepo(pathArg || defaultDemo());
-      if (!fs.existsSync(path.join(root, ".table", "harness.json"))) {
-        initHarness(root);
-      }
       const port = Number(process.env.TABLE_PORT || 4780);
       await startServer({ root, port });
-      console.log(`Table API on http://127.0.0.1:${port}  repo=${root}`);
+      console.log(`Quorum API on http://127.0.0.1:${port}  repo=${root}`);
       if (!noWeb) {
         const webDir = path.resolve(here, "../../web");
         const vite = spawn("pnpm", ["exec", "vite", "--port", "5173", "--strictPort"], {

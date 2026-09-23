@@ -1,187 +1,453 @@
-import { useMemo, useState } from "react";
-import type { Chip } from "@table/schema";
-import { composePrompt, composeSeat, composeWhenToConsider, groupChips, resolveChips } from "@table/catalog";
-import type { Seat } from "@table/schema";
+import { useMemo, useState, type KeyboardEvent } from "react";
+import type { Chip, Occupation, Seat } from "@table/schema";
+import {
+  chipById,
+  composeSeat,
+  composeTeam,
+  groupChips,
+  jobsToSkipForManager,
+  recommendedTeams,
+  type ComposedTeamSeat,
+  type PreformedTeam,
+} from "@table/catalog";
+import { HireOdds } from "./RosterFocus";
+import { SheetClose } from "./SheetClose";
+
+type SeatMode = "coworker" | "team";
+
+const SEAT_TABS: { id: SeatMode; label: string }[] = [
+  { id: "coworker", label: "Seat a coworker" },
+  { id: "team", label: "Seat a team" },
+];
+
+function exhaustiveSeatMode(mode: never): never {
+  return mode;
+}
+
+function nextSeatMode(current: SeatMode, key: string): SeatMode | null {
+  switch (key) {
+    case "ArrowRight":
+    case "ArrowDown":
+      return current === "coworker" ? "team" : "coworker";
+    case "ArrowLeft":
+    case "ArrowUp":
+      return current === "team" ? "coworker" : "team";
+    case "Home":
+      return "coworker";
+    case "End":
+      return "team";
+    default:
+      return null;
+  }
+}
+
+function seatModeFromTarget(target: EventTarget): SeatMode | null {
+  if (!(target instanceof HTMLElement)) return null;
+  const value = target.dataset.seatMode;
+  return value === "coworker" || value === "team" ? value : null;
+}
+
+type HireInput = {
+  name?: string;
+  jobChip: string;
+  functionChips: string[];
+  metadataChips: string[];
+  promptMode?: Seat["promptMode"];
+  promptBody?: string;
+};
 
 type Props = {
   catalog: Chip[];
+  title: string;
+  occupation?: Occupation;
+  existingJobChips: string[];
+  currentSeats: Seat[];
   onClose: () => void;
-  onHire: (input: {
-    name?: string;
-    placement: Seat["placement"];
-    jobChip: string;
-    functionChips: string[];
-    metadataChips: string[];
-    promptMode?: Seat["promptMode"];
-    promptBody?: string;
-  }) => void;
+  onHire: (input: HireInput) => void;
+  onHireTeam: (teamId: string) => void;
 };
 
-export function AddCoworker({ catalog, onClose, onHire }: Props) {
-  const [query, setQuery] = useState("");
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [functionIds, setFunctionIds] = useState<string[]>([]);
-  const [metadataIds, setMetadataIds] = useState<string[]>([]);
-  const [name, setName] = useState("");
-  const [fork, setFork] = useState(false);
-  const [prompt, setPrompt] = useState("");
-  const [promptOpen, setPromptOpen] = useState(false);
-
-  const q = query.trim().toLowerCase();
-  const jobs = catalog.filter((c) => c.kind === "job" && (!q || matches(c, q)));
-  const functions = catalog.filter((c) => c.kind === "function" && (!q || matches(c, q)));
-  const metadata = catalog.filter((c) => c.kind === "metadata" && (!q || matches(c, q)));
-
-  const preview = useMemo(() => {
-    if (!jobId) return null;
-    try {
-      const { job, functions: fns, metadata: meta } = resolveChips(jobId, functionIds, metadataIds);
-      const seat = composeSeat({
-        id: "preview",
-        name: name || undefined,
-        placement: "seated",
-        jobChip: jobId,
-        functionChips: functionIds,
-        metadataChips: metadataIds,
-        promptMode: fork ? "fork" : "template",
-        promptBody: fork ? prompt : undefined,
-      });
-      return {
-        seat,
-        when: composeWhenToConsider(job, fns, meta),
-        prompt: fork && prompt ? prompt : composePrompt(job, fns, meta),
-      };
-    } catch {
-      return null;
-    }
-  }, [jobId, functionIds, metadataIds, name, fork, prompt]);
-
-  function toggle(list: string[], id: string, set: (v: string[]) => void) {
-    set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
-  }
-
+export function AddCoworker({
+  catalog,
+  title,
+  occupation,
+  existingJobChips,
+  currentSeats,
+  onClose,
+  onHire,
+  onHireTeam,
+}: Props) {
+  const canSeatTeam = currentSeats.length === 0;
+  const [mode, setMode] = useState<SeatMode>("coworker");
+  const activeMode: SeatMode = canSeatTeam ? mode : "coworker";
   return (
     <div
       className="overlay"
       role="dialog"
-      aria-label="Add coworker"
+      aria-label={activeMode === "team" ? "Seat a team" : "Seat a coworker"}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="sheet">
-        <div className="sheet-body">
-        <p className="eyebrow">Hire from catalog</p>
-        <h2 style={{ fontFamily: "var(--serif)", marginTop: 0 }}>Add a coworker</h2>
+      <div className="sheet seating">
+        <SheetClose onClose={onClose} />
+        {canSeatTeam ? (
+          <div
+            className="seat-tabs"
+            role="tablist"
+            aria-label="How to seat"
+            onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+              const current = seatModeFromTarget(e.target);
+              if (!current) return;
+              const next = nextSeatMode(current, e.key);
+              if (!next) return;
+              e.preventDefault();
+              setMode(next);
+              document.getElementById(`seat-tab-${next}`)?.focus();
+            }}
+          >
+            {SEAT_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`seat-tab-${tab.id}`}
+                data-seat-mode={tab.id}
+                aria-selected={activeMode === tab.id}
+                aria-controls={`seat-panel-${tab.id}`}
+                tabIndex={activeMode === tab.id ? 0 : -1}
+                onClick={() => setMode(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {activeMode === "coworker" ? (
+          <div
+            className="seat-panel"
+            role={canSeatTeam ? "tabpanel" : undefined}
+            id="seat-panel-coworker"
+            aria-labelledby={canSeatTeam ? "seat-tab-coworker" : undefined}
+          >
+            <CoworkerPicker
+              catalog={catalog}
+              title={title}
+              occupation={occupation}
+              existingJobChips={existingJobChips}
+              currentSeats={currentSeats}
+              onHire={onHire}
+            />
+          </div>
+        ) : activeMode === "team" ? (
+          <div className="seat-panel" role="tabpanel" id="seat-panel-team" aria-labelledby="seat-tab-team">
+            <TeamPicker
+              title={title}
+              occupation={occupation}
+              existingJobChips={existingJobChips}
+              currentSeats={currentSeats}
+              onHireTeam={onHireTeam}
+            />
+          </div>
+        ) : (
+          exhaustiveSeatMode(activeMode)
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TeamPicker({
+  title,
+  occupation,
+  existingJobChips,
+  currentSeats,
+  onHireTeam,
+}: {
+  title: string;
+  occupation?: Occupation;
+  existingJobChips: string[];
+  currentSeats: Seat[];
+  onHireTeam: (teamId: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const skipJobChips = jobsToSkipForManager(title, occupation);
+  const ranked = recommendedTeams({ title, occupation });
+  const q = query.trim().toLowerCase();
+  const visible = ranked.filter(
+    (m) =>
+      !q ||
+      `${m.team.name} ${m.team.forRole} ${m.team.description} ${m.team.group}`.toLowerCase().includes(q),
+  );
+  const featured = visible.filter((m) => m.score >= 5);
+  const rest = visible.filter((m) => m.score < 5);
+  const selected = visible.find((m) => m.team.id === selectedId) ?? featured[0] ?? rest[0];
+
+  return (
+    <>
+      <div className="sheet-body">
+        <p className="eyebrow">Supporting table</p>
+        <h2 style={{ fontFamily: "var(--serif)", marginTop: 0 }}>Seat a team</h2>
         <p className="help">
-          One job is required. Functions and metadata compose the seat. Prompts are stubs until you fork
-          them. Search to cut the list down.
+          Preformed seats that complement your job. They are not copies of you. You still answer.
         </p>
         <input
           className="search"
           value={query}
-          placeholder="Search jobs, functions, metadata"
+          placeholder="Search supporting tables"
           onChange={(e) => setQuery(e.target.value)}
         />
-        <ChipKindSection
-          title={`Jobs (${jobs.length})`}
-          chips={jobs}
-          selectedId={jobId}
-          onPick={(id) => setJobId(id)}
+        {featured.length > 0 ? (
+          <TeamList
+            heading="For your seat"
+            matches={featured}
+            selectedId={selected?.team.id ?? null}
+            skipJobChips={skipJobChips}
+            existingJobChips={existingJobChips}
+            onSelect={setSelectedId}
+          />
+        ) : null}
+        {rest.length > 0 ? (
+          <TeamList
+            heading={featured.length > 0 ? "Other tables" : "Supporting tables"}
+            matches={rest}
+            selectedId={selected?.team.id ?? null}
+            skipJobChips={skipJobChips}
+            existingJobChips={existingJobChips}
+            onSelect={setSelectedId}
+          />
+        ) : null}
+      </div>
+      {selected ? (
+        <TeamFooter
+          team={selected.team}
+          skipJobChips={skipJobChips}
+          existingJobChips={existingJobChips}
+          currentSeats={currentSeats}
+          onHireTeam={onHireTeam}
         />
-        <ChipKindSection
-          title={`Functions (${functions.length})`}
-          chips={functions}
-          selectedIds={functionIds}
-          onToggle={(id) => toggle(functionIds, id, setFunctionIds)}
-        />
-        <ChipKindSection
-          title={`Metadata (${metadata.length})`}
-          chips={metadata}
-          selectedIds={metadataIds}
-          onToggle={(id) => toggle(metadataIds, id, setMetadataIds)}
-        />
-        </div>
-        {preview ? (
-          <div className="preview sheet-footer">
-            <p className="eyebrow">Preview</p>
-            <div className="field">
-              <label htmlFor="hire-name">Seat name</label>
-              <input
-                id="hire-name"
-                value={name}
-                placeholder={preview.seat.name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </div>
-            <p className="help">
-              <strong>When to consider:</strong> {preview.when}
-            </p>
-            <p className="help">
-              <strong>Tools:</strong> {preview.seat.tools.join(", ") || "—"}
-            </p>
-            <button type="button" className="text-btn" onClick={() => setPromptOpen((v) => !v)}>
-              {promptOpen ? "Hide prompt" : "Show prompt (collapsed by default)"}
+      ) : null}
+    </>
+  );
+}
+
+function TeamList({
+  heading,
+  matches,
+  selectedId,
+  skipJobChips,
+  existingJobChips,
+  onSelect,
+}: {
+  heading: string;
+  matches: ReturnType<typeof recommendedTeams>;
+  selectedId: string | null;
+  skipJobChips: string[];
+  existingJobChips: string[];
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <section>
+      <p className="eyebrow">{heading}</p>
+      <div className="team-grid">
+        {matches.map((m) => {
+          const composed = composeTeam(m.team, { skipJobChips, existingJobChips });
+          const hired = composed.filter((row) => !row.skipped);
+          return (
+            <button
+              key={m.team.id}
+              type="button"
+              className={`team-card ${selectedId === m.team.id ? "on" : ""}`}
+              onClick={() => onSelect(m.team.id)}
+            >
+              <b>{m.team.name}</b>
+              <span className="help">For {m.team.forRole.toLowerCase()}</span>
+              <span className="help">{m.team.description}</span>
+              <span className="team-seats">
+                {hired.map((row) => row.seat.name).join(" · ") || "Already seated"}
+              </span>
             </button>
-            {promptOpen ? (
-              <textarea
-                className="collapsed open"
-                value={fork ? prompt : preview.prompt}
-                onChange={(e) => {
-                  setFork(true);
-                  setPrompt(e.target.value);
-                }}
-              />
-            ) : null}
-            <div className="row-actions">
-              <button
-                type="button"
-                className="solid-btn"
-                onClick={() =>
-                  onHire({
-                    name: name || preview.seat.name,
-                    placement: "seated",
-                    jobChip: jobId!,
-                    functionChips: functionIds,
-                    metadataChips: metadataIds,
-                    promptMode: fork ? "fork" : "template",
-                    promptBody: fork ? prompt : undefined,
-                  })
-                }
-              >
-                Sit at the table
-              </button>
-              <button
-                type="button"
-                className="ghost-btn"
-                onClick={() =>
-                  onHire({
-                    name: name || preview.seat.name,
-                    placement: "bench",
-                    jobChip: jobId!,
-                    functionChips: functionIds,
-                    metadataChips: metadataIds,
-                    promptMode: fork ? "fork" : "template",
-                    promptBody: fork ? prompt : undefined,
-                  })
-                }
-              >
-                Keep on the bench
-              </button>
-              <button type="button" className="text-btn" onClick={onClose}>
-                Cancel
-              </button>
-            </div>
-          </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function TeamFooter({
+  team,
+  skipJobChips,
+  existingJobChips,
+  currentSeats,
+  onHireTeam,
+}: {
+  team: PreformedTeam;
+  skipJobChips: string[];
+  existingJobChips: string[];
+  currentSeats: Seat[];
+  onHireTeam: (teamId: string) => void;
+}) {
+  const composed = composeTeam(team, { skipJobChips, existingJobChips });
+  const hired = composed.filter((row) => !row.skipped);
+  const skipped = composed.filter((row) => row.skipped);
+  return (
+    <div className="preview sheet-footer">
+      <p className="eyebrow">Preview · {team.name}</p>
+      <ul className="team-preview">
+        {composed.map((row) => (
+          <li key={row.seat.id} className={row.skipped ? "skipped" : ""}>
+            <strong>{row.seat.name}</strong>
+            <span className="help">{row.skipped ? skipLabel(row.skipReason) : row.why}</span>
+            <span className="help">{functionLabels(row.seat)}</span>
+          </li>
+        ))}
+      </ul>
+      <HireOdds current={currentSeats} incoming={hired.map((row) => row.seat)} />
+      <div className="row-actions">
+        <button
+          type="button"
+          className="solid-btn"
+          disabled={hired.length === 0}
+          onClick={() => onHireTeam(team.id)}
+        >
+          Seat this team
+        </button>
+      </div>
+      {skipped.length > 0 && hired.length > 0 ? (
+        <p className="help">Seats that match you or are already seated stay off the table.</p>
+      ) : null}
+    </div>
+  );
+}
+
+function skipLabel(reason: ComposedTeamSeat["skipReason"]): string {
+  switch (reason) {
+    case "your-job":
+      return "That's your job — skipped.";
+    case "already-seated":
+      return "Already at the table — skipped.";
+    case undefined:
+      return "Skipped.";
+    default: {
+      const _exhaustive: never = reason;
+      return _exhaustive;
+    }
+  }
+}
+
+function functionLabels(seat: Seat): string {
+  const names = seat.functionChips.map((id) => chipById(id)?.name).filter(Boolean);
+  return names.length ? names.join(" · ") : "";
+}
+
+function CoworkerPicker({
+  catalog,
+  title,
+  occupation,
+  existingJobChips,
+  currentSeats,
+  onHire,
+}: {
+  catalog: Chip[];
+  title: string;
+  occupation?: Occupation;
+  existingJobChips: string[];
+  currentSeats: Seat[];
+  onHire: (input: HireInput) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const skipJobChips = useMemo(
+    () => jobsToSkipForManager(title, occupation),
+    [occupation, title],
+  );
+  const blocked = useMemo(
+    () => new Set([...existingJobChips, ...skipJobChips]),
+    [existingJobChips, skipJobChips],
+  );
+  const q = query.trim().toLowerCase();
+  const jobs = catalog.filter((c) => c.kind === "job" && (!q || matches(c, q)));
+
+  const preview = useMemo(() => {
+    if (!selectedId || blocked.has(selectedId)) return null;
+    try {
+      return composeSeat({ id: `draft-${selectedId}`, jobChip: selectedId });
+    } catch {
+      return null;
+    }
+  }, [blocked, selectedId]);
+
+  function select(id: string) {
+    if (blocked.has(id)) return;
+    setSelectedId(id);
+  }
+
+  function blockedReason(id: string): string | undefined {
+    if (skipJobChips.includes(id)) return "That's your job";
+    if (existingJobChips.includes(id)) return "Already at the table";
+    return undefined;
+  }
+
+  return (
+    <>
+      <div className="sheet-body">
+        <p className="eyebrow">Catalog</p>
+        <h2 style={{ fontFamily: "var(--serif)", marginTop: 0 }}>Seat a coworker</h2>
+        <p className="help">Pick one seat. They are not a copy of you. You still answer.</p>
+        <input
+          className="search"
+          value={query}
+          placeholder="Search jobs"
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {jobs.length === 0 ? (
+          <p className="help">
+            No jobs match “{query.trim()}”.{" "}
+            <button type="button" className="text-btn" onClick={() => setQuery("")}>
+              Clear search
+            </button>
+          </p>
         ) : (
-          <div className="sheet-footer row-actions">
-            <button type="button" className="text-btn" onClick={onClose}>
-              Cancel
-            </button>
-          </div>
+          <ChipKindSection
+            title="Jobs"
+            chips={jobs}
+            selectedId={selectedId}
+            disabledIds={[...blocked]}
+            disabledReason={blockedReason}
+            onSelect={select}
+          />
         )}
       </div>
-    </div>
+      {preview ? (
+        <div className="preview sheet-footer">
+          <p className="eyebrow">Preview · {preview.name}</p>
+          <ul className="team-preview">
+            <li>
+              <strong>{preview.name}</strong>
+              <span className="help">{chipById(preview.jobChip)?.description}</span>
+            </li>
+          </ul>
+          <HireOdds current={currentSeats} incoming={[preview]} />
+          <div className="row-actions">
+            <button
+              type="button"
+              className="solid-btn"
+              onClick={() =>
+                onHire({
+                  name: preview.name,
+                  jobChip: preview.jobChip,
+                  functionChips: preview.functionChips,
+                  metadataChips: preview.metadataChips,
+                })
+              }
+            >
+              Seat this coworker
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -193,40 +459,44 @@ function ChipKindSection({
   title,
   chips,
   selectedId,
-  selectedIds,
-  onPick,
-  onToggle,
+  disabledIds,
+  disabledReason,
+  onSelect,
 }: {
   title: string;
   chips: Chip[];
-  selectedId?: string | null;
-  selectedIds?: string[];
-  onPick?: (id: string) => void;
-  onToggle?: (id: string) => void;
+  selectedId: string | null;
+  disabledIds?: string[];
+  disabledReason?: (id: string) => string | undefined;
+  onSelect: (id: string) => void;
 }) {
   if (chips.length === 0) return null;
+  const blocked = new Set(disabledIds ?? []);
   return (
     <section>
       <p className="eyebrow">{title}</p>
       {groupChips(chips).map(({ group, chips: grouped }) => (
         <div key={group}>
           <p className="group-label">{group}</p>
-          <div className="catalog-grid">
+          <div className="catalog-grid" role="group" aria-label={group}>
             {grouped.map((item) => {
-              const on = selectedId === item.id || Boolean(selectedIds?.includes(item.id));
+              const on = selectedId === item.id;
+              const disabled = blocked.has(item.id);
+              const reason = disabled ? disabledReason?.(item.id) : undefined;
               return (
                 <button
                   key={item.id}
                   type="button"
                   className={`catalog-card ${on ? "on" : ""}`}
-                  onClick={() => (onPick ? onPick(item.id) : onToggle?.(item.id))}
+                  aria-pressed={on}
+                  disabled={disabled}
+                  onClick={() => onSelect(item.id)}
                 >
                   <b>
                     {item.name}
-                    {item.goldPath ? " · gold" : ""}
                     {item.flagForYou ? " · flag for you" : ""}
                   </b>
-                  <span className="help">{item.description}</span>
+                  <span className="help">{reason ?? item.description}</span>
                 </button>
               );
             })}

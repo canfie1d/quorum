@@ -1,51 +1,56 @@
 {
   "version": 1,
-  "catalogVersion": "1.0.0",
+  "catalogVersion": "1.1.0",
   "project": {
-    "occupation": "frontend",
-    "stack": "React",
     "summary": "Checkout UI"
   },
   "manager": {
-    "title": "Product lead",
+    "title": "",
+    "prompt": "You are the frontend team lead for checkout UI. Ship clear states and keep accessibility in the room.",
     "brief": {
-      "done": "Shipped, reviewed, and usable with a keyboard.",
-      "decideVsDelegate": "12 decides scope and ship call. Craft is delegated to seats.",
-      "conflictPolicy": "User harm wins. If a11y and polish conflict, a11y wins.",
-      "voice": "Direct, short, no theater.",
-      "nonNegotiables": [
-        "never skip a11y on UI"
-      ]
-    },
-    "interviewCompletedAt": "2026-09-21T12:00:00.000Z"
+      "done": "",
+      "decideVsDelegate": "",
+      "conflictPolicy": "",
+      "voice": "",
+      "nonNegotiables": []
+    }
   },
   "seats": [
     {
-      "id": "a11y",
-      "name": "A11y",
-      "placement": "seated",
-      "jobChip": "designer",
-      "functionChips": [
-        "a11y"
-      ],
-      "metadataChips": [
-        "stack-react"
-      ],
-      "whenToConsider": "When UI, CSS, components, forms, focus, or any user-facing view changes. Skip only with a concrete reason such as 'no UI'. When layout, visual hierarchy, interaction, or component design changes. When component structure, hooks, or React rendering is involved.",
-      "weight": "stronglyConsider",
+      "id": "team-backend-architect",
+      "name": "Architect",
+      "jobChip": "architect",
+      "functionChips": [],
+      "metadataChips": [],
+      "whenToConsider": "When new modules, data models, API shapes, or cross-cutting structure change.",
+      "weight": "consider",
       "tools": [
         "Read",
         "Grep",
-        "Glob",
-        "axe",
-        "manual checklist"
+        "Glob"
       ],
       "promptMode": "template"
     },
     {
-      "id": "qa",
+      "id": "team-backend-security",
+      "name": "Security",
+      "jobChip": "security",
+      "functionChips": [
+        "auth"
+      ],
+      "metadataChips": [],
+      "whenToConsider": "When auth, permissions, secrets, uploads, payments, or untrusted input change. When identity, sessions, authn, or authz change.",
+      "weight": "consider",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "promptMode": "template"
+    },
+    {
+      "id": "team-backend-qa",
       "name": "QA",
-      "placement": "seated",
       "jobChip": "qa",
       "functionChips": [
         "tests"
@@ -60,25 +65,55 @@
         "Bash"
       ],
       "promptMode": "template"
+    },
+    {
+      "id": "team-backend-dba",
+      "name": "Database Engineer",
+      "jobChip": "dba",
+      "functionChips": [
+        "schema-design",
+        "migrations"
+      ],
+      "metadataChips": [],
+      "whenToConsider": "When schemas, indexes, migrations, or query shapes change. When persistent models or public schemas are introduced or widened. When data or schema migrations need a safe path.",
+      "weight": "consider",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "promptMode": "template"
+    },
+    {
+      "id": "team-backend-sre",
+      "name": "SRE",
+      "jobChip": "sre",
+      "functionChips": [
+        "reliability"
+      ],
+      "metadataChips": [],
+      "whenToConsider": "When SLOs, paging, toil, or production risk change. When timeouts, retries, fallbacks, or dependency failure change.",
+      "weight": "consider",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash"
+      ],
+      "promptMode": "template"
     }
   ],
   "permissions": {
-    "canTouch": [
-      "src/",
-      "Read",
-      "Edit"
-    ]
+    "canTouch": []
   },
-  "done": [
-    {
-      "id": "axe",
-      "chipId": "a11y",
-      "label": "axe configured",
-      "configured": true
-    }
-  ],
-  "baselineAt": "2026-09-21T11:00:00.000Z",
-  "seatsActivatedAt": "2026-09-21T12:00:00.000Z",
-  "createdAt": "2026-09-21T11:00:00.000Z",
-  "updatedAt": "2026-09-21T12:00:00.000Z"
+  "jev": {
+    "enabled": false,
+    "considerFloor": 0.55,
+    "stronglyConsiderFloor": 0.35
+  },
+  "done": [],
+  "baselineAt": "2026-09-21T15:00:00.000Z",
+  "seatsActivatedAt": "2026-09-21T23:46:18.962Z",
+  "createdAt": "2026-09-21T15:00:00.000Z",
+  "updatedAt": "2026-09-22T17:26:54.200Z"
 }

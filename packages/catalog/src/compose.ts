@@ -8,7 +8,6 @@ import { chipById } from "./chips.js";
 export type ComposeInput = {
   id: string;
   name?: string;
-  placement: Seat["placement"];
   jobChip: string;
   functionChips?: string[];
   metadataChips?: string[];
@@ -92,7 +91,6 @@ export function composeSeat(input: ComposeInput): Seat {
   return {
     id: input.id,
     name: input.name?.trim() || defaultSeatName(job, functions),
-    placement: input.placement,
     jobChip: job.id,
     functionChips: functions.map((f) => f.id),
     metadataChips: metadata.map((m) => m.id),

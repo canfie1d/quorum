@@ -1,206 +1,94 @@
-import { useState } from "react";
-import type { Occupation } from "@table/schema";
-import { INTERVIEW_QUESTIONS, type InterviewAnswers, type SuggestedSeat } from "@table/catalog";
-import { suggestInterview } from "./api";
-
-const emptyAnswers = (): InterviewAnswers => ({
-  product: "",
-  title: "",
-  occupation: "frontend",
-  done: "",
-  decideVsDelegate: "",
-  conflictPolicy: "",
-  voice: "",
-  nonNegotiables: [],
-});
+import { useEffect, useRef, useState } from "react";
+import {
+  INTERVIEW_MAX_TURNS,
+  answerInterview,
+  startInterview,
+  type InterviewResult,
+  type InterviewSubject,
+} from "@table/catalog";
+import { continueInterview } from "./api";
 
 type Props = {
-  onClose: () => void;
-  onApplyManager: (
-    manager: SuggestedSeat extends never ? never : Awaited<ReturnType<typeof suggestInterview>>["manager"],
-    project: Awaited<ReturnType<typeof suggestInterview>>["project"],
-  ) => Promise<void>;
-  onAcceptSeat: (seat: SuggestedSeat["seat"]) => Promise<void>;
+  subject: InterviewSubject;
+  onComplete: (result: InterviewResult) => void;
 };
 
-export function Interview({ onClose, onApplyManager, onAcceptSeat }: Props) {
-  const [step, setStep] = useState(0);
-  const [answers, setAnswers] = useState<InterviewAnswers>(emptyAnswers);
-  const [listText, setListText] = useState("");
-  const [result, setResult] = useState<Awaited<ReturnType<typeof suggestInterview>> | null>(null);
-  const [accepted, setAccepted] = useState<Set<string>>(new Set());
-  const [rejected, setRejected] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const question = INTERVIEW_QUESTIONS[step];
+export function Interview({ subject, onComplete }: Props) {
+  const [state, setState] = useState(() => startInterview(subject));
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
-  async function finish() {
-    const payload: InterviewAnswers = {
-      ...answers,
-      nonNegotiables: listText
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean),
+  useEffect(() => {
+    if (state.status !== "thinking") return;
+    let cancel = false;
+    setError(null);
+    continueInterview(state)
+      .then((next) => {
+        if (cancel) return;
+        setState(next);
+        if (next.status === "complete" && next.result) onCompleteRef.current(next.result);
+      })
+      .catch((err: unknown) => {
+        if (cancel) return;
+        setError(err instanceof Error ? err.message : "The interviewer didn't answer.");
+      });
+    return () => {
+      cancel = true;
     };
-    setBusy(true);
-    try {
-      const suggested = await suggestInterview(payload);
-      setResult(suggested);
-    } finally {
-      setBusy(false);
-    }
+  }, [state, retry]);
+
+  function pick(choiceId: string) {
+    setState(answerInterview(state, choiceId));
   }
 
-  if (result) {
-    return (
-      <div className="overlay" role="dialog" aria-label="Interview suggestions">
-        <div className="sheet">
-          <p className="eyebrow">Interview</p>
-          <h2 className="q-prompt">Suggested seats — accept or pass</h2>
-          <p className="help">
-            The brief is written. Nothing is hired until you accept. Gold-path a11y is the one to sit if this
-            is a UI project.
-          </p>
-          <div className="row-actions">
-            <button
-              type="button"
-              className="solid-btn"
-              onClick={() => void onApplyManager(result.manager, result.project)}
-            >
-              Write manager brief
-            </button>
-          </div>
-          {result.suggestions.map((item) => {
-            const done = accepted.has(item.seat.id) || rejected.has(item.seat.id);
-            return (
-              <div key={item.seat.id} className={`suggest-card ${item.goldPath ? "gold" : ""}`}>
-                <p className="eyebrow">
-                  {item.seat.placement} · {item.goldPath ? "gold path" : item.seat.jobChip}
-                </p>
-                <h3 style={{ fontFamily: "var(--serif)", margin: "0 0 6px" }}>{item.seat.name}</h3>
-                <p className="help">{item.why}</p>
-                <p className="help">{item.seat.whenToConsider}</p>
-                {done ? (
-                  <p className="help">{accepted.has(item.seat.id) ? "Accepted." : "Passed."}</p>
-                ) : (
-                  <div className="row-actions">
-                    <button
-                      type="button"
-                      className="solid-btn"
-                      onClick={() => {
-                        void onAcceptSeat(item.seat).then(() =>
-                          setAccepted((s) => new Set(s).add(item.seat.id)),
-                        );
-                      }}
-                    >
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost-btn"
-                      onClick={() => setRejected((s) => new Set(s).add(item.seat.id))}
-                    >
-                      Pass
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          <div className="row-actions">
-            <button type="button" className="text-btn" onClick={onClose}>
-              Back to the table
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!question) return null;
+  const questionNumber = Math.min(state.turnCount + 1, state.maxTurns);
+  const current = state.current;
 
   return (
-    <div className="overlay" role="dialog" aria-label="Job interview">
-      <div className="sheet">
-        <p className="eyebrow">Optional interview</p>
-        <div className="progress" aria-hidden="true">
-          {INTERVIEW_QUESTIONS.map((q, i) => (
-            <span key={q.id} className={i <= step ? "on" : ""} />
+    <>
+      <p className="eyebrow">Interview · {questionNumber} of {INTERVIEW_MAX_TURNS}</p>
+      <div className="progress" aria-hidden="true">
+        {Array.from({ length: INTERVIEW_MAX_TURNS }, (_, i) => (
+          <span key={i} className={i < questionNumber ? "on" : ""} />
+        ))}
+      </div>
+      {state.history.length > 0 ? (
+        <ol className="interview-log">
+          {state.history.map((turn, i) => (
+            <li key={`${turn.choiceLabel}-${i}`}>
+              <p className="log-agent">{turn.agentText}</p>
+              <p className="log-you">{turn.choiceLabel}</p>
+            </li>
           ))}
-        </div>
-        <h2 className="q-prompt">{question.prompt}</h2>
-        <p className="help">{question.hint}</p>
-        {question.kind === "occupation" ? (
-          <div className="row-actions">
-            {(["frontend", "engineering", "other"] as Occupation[]).map((occ) => (
-              <button
-                key={occ}
-                type="button"
-                className={answers.occupation === occ ? "solid-btn" : "ghost-btn"}
-                onClick={() => setAnswers((a) => ({ ...a, occupation: occ }))}
-              >
-                {occ}
+        </ol>
+      ) : null}
+      {current ? (
+        <>
+          <h2 className="q-prompt">{current.agentText}</h2>
+          <div className="choice-stack">
+            {current.options.map((opt) => (
+              <button key={opt.id} type="button" className="choice-btn" onClick={() => pick(opt.id)}>
+                {opt.label}
               </button>
             ))}
           </div>
-        ) : question.kind === "list" ? (
-          <textarea className="search" value={listText} onChange={(e) => setListText(e.target.value)} rows={5} />
-        ) : (
-          <textarea
-            className="search"
-            value={textValue(answers, question.id)}
-            onChange={(e) => setAnswers((a) => withText(a, question.id, e.target.value))}
-            rows={4}
-          />
-        )}
-        <div className="row-actions">
-          <button type="button" className="text-btn" onClick={onClose}>
-            Cancel
-          </button>
-          {step > 0 ? (
-            <button type="button" className="ghost-btn" onClick={() => setStep((s) => s - 1)}>
-              Back
+        </>
+      ) : error ? (
+        <>
+          <p className="help interview-error" role="alert">{error}</p>
+          <div className="choice-stack">
+            <button type="button" className="choice-btn" onClick={() => setRetry((n) => n + 1)}>
+              Try again
             </button>
-          ) : null}
-          {step < INTERVIEW_QUESTIONS.length - 1 ? (
-            <button type="button" className="solid-btn" onClick={() => setStep((s) => s + 1)}>
-              Next
-            </button>
-          ) : (
-            <button type="button" className="solid-btn" disabled={busy} onClick={() => void finish()}>
-              {busy ? "Thinking…" : "Suggest seats"}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
+          </div>
+        </>
+      ) : (
+        <p className="help" aria-live="polite">
+          Asking…
+        </p>
+      )}
+    </>
   );
-}
-
-function textValue(answers: InterviewAnswers, id: string): string {
-  if (id === "product") return answers.product;
-  if (id === "title") return answers.title;
-  if (id === "done") return answers.done;
-  if (id === "decideVsDelegate") return answers.decideVsDelegate;
-  if (id === "conflictPolicy") return answers.conflictPolicy;
-  if (id === "voice") return answers.voice;
-  return "";
-}
-
-function withText(answers: InterviewAnswers, id: string, value: string): InterviewAnswers {
-  switch (id) {
-    case "product":
-      return { ...answers, product: value };
-    case "title":
-      return { ...answers, title: value };
-    case "done":
-      return { ...answers, done: value };
-    case "decideVsDelegate":
-      return { ...answers, decideVsDelegate: value };
-    case "conflictPolicy":
-      return { ...answers, conflictPolicy: value };
-    case "voice":
-      return { ...answers, voice: value };
-    default:
-      return answers;
-  }
 }

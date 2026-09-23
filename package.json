@@ -2,7 +2,7 @@
   "name": "table",
   "version": "0.1.0",
   "private": true,
-  "description": "Table — the editor of record for a Claude Code project harness",
+  "description": "Quorum — the editor of record for a Claude Code project harness",
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter @table/cli dev",

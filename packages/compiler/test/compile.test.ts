@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseHarness } from "@table/schema";
 import { composeSeat } from "@table/catalog";
-import { applyCompile, compileHarness, mergeClaudeMd, renderClaudeMdBlock } from "../src/index.js";
+import { applyCompile, compileHarness, importAgentsIntoHarness, mergeClaudeMd, renderClaudeMdBlock } from "../src/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const samplePath = path.resolve(here, "../../../fixtures/sample/harness.json");
@@ -56,6 +56,8 @@ describe("compiler", () => {
       ".claude/agents/qa.md",
       ".claude/skills/table-roster/SKILL.md",
       ".claude/settings.json",
+      ".claude/hooks/table-lib.mjs",
+      ".table/README.md",
     ];
     for (const rel of interesting) {
       const got = files.find((f) => f.path === rel)?.contents;
@@ -77,12 +79,20 @@ describe("compiler", () => {
     expect(twice.split("BEGIN TABLE GENERATED").length).toBe(2);
   });
 
+  it("does not name a second title when the manager is team lead", () => {
+    const harness = sampleHarness();
+    harness.manager.title = "Team lead";
+    const block = renderClaudeMdBlock(harness);
+    expect(block).toContain("You are the **team lead** of this project.");
+    expect(block).not.toMatch(/Your title at the table/);
+    expect(block).not.toMatch(/\*\*Title:\*\* Team lead/);
+  });
+
   it("writes files into a repo and keeps forked prompts", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "table-compile-"));
     const harness = sampleHarness();
     const forked = composeSeat({
       id: "writer-1",
-      placement: "bench",
       jobChip: "writer",
       promptMode: "fork",
       promptBody: "Custom writer brief. Do not invent slogans.",
@@ -93,6 +103,58 @@ describe("compiler", () => {
     expect(fs.readFileSync(path.join(dir, ".claude/agents/writer-1.md"), "utf8")).toContain(
       "Custom writer brief",
     );
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("round-trips compiled agents without rewriting seats", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "table-sync-"));
+    const harness = sampleHarness();
+    applyCompile(dir, harness);
+    const pulled = importAgentsIntoHarness(dir, harness);
+    expect(pulled.added).toEqual([]);
+    expect(pulled.updated).toEqual([]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("imports a foreign agent file as a seat", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "table-import-"));
+    const harness = sampleHarness();
+    applyCompile(dir, harness);
+    fs.writeFileSync(
+      path.join(dir, ".claude/agents/researcher.md"),
+      `---
+name: researcher
+description: "Research coworker. When the brief needs sources. Weight: consider."
+---
+
+Read the repo and cite what you find.
+`,
+    );
+    const pulled = importAgentsIntoHarness(dir, harness);
+    expect(pulled.added).toEqual(["researcher"]);
+    const seat = pulled.harness.seats.find((s) => s.id === "researcher");
+    expect(seat?.name).toBe("Research");
+    expect(seat?.promptBody).toContain("cite what you find");
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("imports an agent that only exists in .cursor/agents", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "table-cursor-import-"));
+    const harness = sampleHarness();
+    applyCompile(dir, harness);
+    fs.mkdirSync(path.join(dir, ".cursor", "agents"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, ".cursor", "agents", "researcher.md"),
+      `---
+name: researcher
+description: "Research coworker. When the brief needs sources. Weight: consider."
+---
+
+Read the repo and cite what you find.
+`,
+    );
+    const pulled = importAgentsIntoHarness(dir, harness);
+    expect(pulled.added).toEqual(["researcher"]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });

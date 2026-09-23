@@ -25,6 +25,43 @@ export const ConsultEventSchema = z.object({
 });
 export type ConsultEvent = z.infer<typeof ConsultEventSchema>;
 
+export const JevSeatOutcomeSchema = z.enum(["spawn", "skip"]);
+export type JevSeatOutcome = z.infer<typeof JevSeatOutcomeSchema>;
+
+export const JevSeatDecisionSchema = z.object({
+  seatId: z.string(),
+  p: z.number(),
+  outcome: JevSeatOutcomeSchema,
+  reason: z.string().optional(),
+});
+export type JevSeatDecision = z.infer<typeof JevSeatDecisionSchema>;
+
+export const JevDecisionEventSchema = z.object({
+  type: z.literal("jev_decision"),
+  ts: z.string(),
+  runId: z.string(),
+  sessionId: z.string().optional(),
+  class: PromptClassSchema.optional(),
+  classConfidence: z.number().optional(),
+  seats: z.array(JevSeatDecisionSchema).default([]),
+  model: z.string().optional(),
+  latencyMs: z.number().optional(),
+  fallback: z.boolean().default(false),
+});
+export type JevDecisionEvent = z.infer<typeof JevDecisionEventSchema>;
+
+export const ConsultOverrideEventSchema = z.object({
+  type: z.literal("consult_override"),
+  ts: z.string(),
+  runId: z.string(),
+  sessionId: z.string().optional(),
+  seatId: z.string(),
+  from: ConsultOutcomeSchema,
+  to: ConsultOutcomeSchema,
+  source: z.literal("trailer"),
+});
+export type ConsultOverrideEvent = z.infer<typeof ConsultOverrideEventSchema>;
+
 export const SpawnEventSchema = z.object({
   type: z.literal("spawn"),
   ts: z.string(),
@@ -70,6 +107,8 @@ export const RunEventSchema = z.discriminatedUnion("type", [
   SkipFeedbackEventSchema,
   ReminderEventSchema,
   ProtocolMissEventSchema,
+  JevDecisionEventSchema,
+  ConsultOverrideEventSchema,
 ]);
 export type RunEvent = z.infer<typeof RunEventSchema>;
 

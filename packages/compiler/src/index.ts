@@ -1,6 +1,17 @@
 export { compileHarness, applyCompile, protocolFilesPresent } from "./compile.js";
 export type { CompiledFile, ApplyResult } from "./compile.js";
 export {
+  parseAgentMarkdown,
+  seatFromParsedAgent,
+  importAgentsIntoHarness,
+  unlinkSeatAgent,
+  listAgentFiles,
+  agentsDir,
+  AGENT_DIRS,
+  TABLE_AGENT_FOOTER,
+} from "./agents.js";
+export type { ParsedAgent, AgentSyncResult } from "./agents.js";
+export {
   renderClaudeMdBlock,
   mergeClaudeMd,
   renderAgentMarkdown,

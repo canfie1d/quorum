@@ -1,4 +1,4 @@
-import type { Harness, Seat } from "./harness.js";
+import type { Harness, HealthStatus, Seat } from "./harness.js";
 import { seatChipIds } from "./harness.js";
 import {
   promptIntents,
@@ -9,6 +9,9 @@ import {
 } from "./runs.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Health stays unproven until this many work prompts have been classified. */
+export const WORK_PROMPTS_TO_PROVE = 10;
 
 export type SeatStats = {
   seatId: string;
@@ -25,6 +28,18 @@ export type CoverageSlice = {
   considered: number;
 };
 
+export type ResultsProof = {
+  workPrompts: number;
+  needed: number;
+  remaining: number;
+  enough: boolean;
+  trailers: number;
+  trailerRate: number;
+  misses: number;
+  missRate: number;
+  protocolOk: boolean;
+};
+
 export type ResultsReport = {
   windowDays: number;
   workPrompts: number;
@@ -34,6 +49,7 @@ export type ResultsReport = {
   baselineCoverage: CoverageSlice[];
   afterCoverage: CoverageSlice[];
   seats: SeatStats[];
+  proof: ResultsProof;
   pendingSkipFeedback: Array<{
     runId: string;
     seatId: string;
@@ -41,6 +57,55 @@ export type ResultsReport = {
     ts: string;
   }>;
 };
+
+export function computeRunProof(runs: RunEvent[]): ResultsProof {
+  const work = runs.filter((e): e is PromptClassEvent => e.type === "prompt_class" && e.class === "work");
+  const workPromptCount = work.length;
+  const workRunIds = new Set(work.map((e) => e.runId));
+  const consults = runs.filter((e): e is ConsultEvent => e.type === "consult");
+  const trailers = new Set(
+    consults.filter((c) => workRunIds.has(c.runId)).map((c) => c.runId),
+  ).size;
+  const misses = runs.filter((e) => e.type === "protocol_miss" && workRunIds.has(e.runId)).length;
+  const missRate = workPromptCount === 0 ? 1 : misses / workPromptCount;
+  const trailerRate = workPromptCount === 0 ? 0 : trailers / workPromptCount;
+  return {
+    workPrompts: workPromptCount,
+    needed: WORK_PROMPTS_TO_PROVE,
+    remaining: Math.max(0, WORK_PROMPTS_TO_PROVE - workPromptCount),
+    enough: workPromptCount >= WORK_PROMPTS_TO_PROVE,
+    trailers,
+    trailerRate,
+    misses,
+    missRate,
+    protocolOk: trailers > workPromptCount * 0.6 && missRate < 0.3,
+  };
+}
+
+export function proofCaption(status: HealthStatus, proof: ResultsProof): string {
+  switch (status) {
+    case "draft":
+      return "Fill your seat, then hire. Work prompts after that prove whether the protocol fires.";
+    case "unproven":
+      if (!proof.enough) {
+        if (proof.workPrompts === 0) {
+          return `No work prompts yet. ${proof.needed} are needed before coverage and reminder rate count as results.`;
+        }
+        return `${proof.workPrompts} of ${proof.needed} work prompts. Coverage and reminder rate stay unproven until then.`;
+      }
+      return "Enough work prompts, but consult trailers are not showing up enough to call this working.";
+    case "working":
+      return "The protocol is firing on work. Coverage is when a hired concern was considered on the prompts it should.";
+    case "decorative":
+      return "Work is happening, and some chairs never get a look.";
+    case "gaps":
+      return "Something in the setup or matching still needs a fix.";
+    default: {
+      const _exhaustive: never = status;
+      return _exhaustive;
+    }
+  }
+}
 
 function inLastDays(ts: string, days: number, now: Date): boolean {
   return now.getTime() - new Date(ts).getTime() <= days * DAY_MS;
@@ -192,15 +257,22 @@ export function computeResults(
     baselineCoverage,
     afterCoverage,
     seats,
+    proof: computeRunProof(runs),
     pendingSkipFeedback,
   };
 }
+
+export type SeatJevMeta = {
+  p?: number;
+  overridden?: boolean;
+};
 
 export type SessionLighting = {
   sessionId?: string;
   litSeatIds: string[];
   skippedSeatIds: string[];
   ghosts: Array<{ name: string }>;
+  seatJevMeta: Record<string, SeatJevMeta>;
 };
 
 export function computeSessionLighting(runs: RunEvent[]): SessionLighting {
@@ -215,8 +287,17 @@ export function computeSessionLighting(runs: RunEvent[]): SessionLighting {
   const skipped = new Set<string>();
   const ghosts: Array<{ name: string }> = [];
   const ghostNames = new Set<string>();
+  const seatJevMeta: Record<string, SeatJevMeta> = {};
 
   for (const event of scoped) {
+    if (event.type === "jev_decision") {
+      for (const seat of event.seats) {
+        seatJevMeta[seat.seatId] = { ...seatJevMeta[seat.seatId], p: seat.p };
+      }
+    }
+    if (event.type === "consult_override") {
+      seatJevMeta[event.seatId] = { ...seatJevMeta[event.seatId], overridden: true };
+    }
     if (event.type === "consult") {
       if (event.outcome === "used") {
         lit.add(event.seatId);
@@ -236,6 +317,7 @@ export function computeSessionLighting(runs: RunEvent[]): SessionLighting {
     litSeatIds: [...lit],
     skippedSeatIds: [...skipped],
     ghosts,
+    seatJevMeta,
   };
 }
 

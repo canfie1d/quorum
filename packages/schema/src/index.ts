@@ -1,7 +1,6 @@
 export {
   CATALOG_VERSION,
   HARNESS_VERSION,
-  PlacementSchema,
   WeightSchema,
   PromptModeSchema,
   ChipKindSchema,
@@ -12,14 +11,19 @@ export {
   ManagerSchema,
   SeatSchema,
   PermissionsSchema,
+  JevConfigSchema,
   DoneItemSchema,
   ProjectSchema,
   HarnessSchema,
   ChipSchema,
   emptyHarness,
   parseHarness,
+  distinctManagerTitle,
   managerBriefIsFilled,
+  managerPersonaText,
+  TABLE_SEAT_CAPACITY,
   seatedSeats,
+  tableSeats,
   benchSeats,
   seatChipIds,
   harnessLooksFrontend,
@@ -30,7 +34,6 @@ export {
   TABLE_CONSULT_END,
 } from "./harness.js";
 export type {
-  Placement,
   Weight,
   PromptMode,
   ChipKind,
@@ -41,6 +44,7 @@ export type {
   Manager,
   Seat,
   Permissions,
+  JevConfig,
   DoneItem,
   Project,
   Harness,
@@ -55,6 +59,10 @@ export {
   SkipFeedbackEventSchema,
   ReminderEventSchema,
   ProtocolMissEventSchema,
+  JevSeatOutcomeSchema,
+  JevSeatDecisionSchema,
+  JevDecisionEventSchema,
+  ConsultOverrideEventSchema,
   RunEventSchema,
   parseRunLine,
   parseRunsJsonl,
@@ -73,6 +81,10 @@ export type {
   SkipFeedbackEvent,
   ReminderEvent,
   ProtocolMissEvent,
+  JevSeatOutcome,
+  JevSeatDecision,
+  JevDecisionEvent,
+  ConsultOverrideEvent,
   RunEvent,
 } from "./runs.js";
 
@@ -82,5 +94,55 @@ export type { ConsultLine, ParsedTrailer } from "./protocol.js";
 export { computeHealth, toolRequiredMissing } from "./health.js";
 export type { ProtocolFiles, HealthReason, HealthReport } from "./health.js";
 
-export { computeResults, computeSessionLighting, detectReminders } from "./analytics.js";
-export type { SeatStats, CoverageSlice, ResultsReport, SessionLighting } from "./analytics.js";
+export {
+  WORK_PROMPTS_TO_PROVE,
+  computeResults,
+  computeRunProof,
+  computeSessionLighting,
+  detectReminders,
+  proofCaption,
+} from "./analytics.js";
+export type {
+  SeatStats,
+  CoverageSlice,
+  ResultsProof,
+  ResultsReport,
+  SessionLighting,
+  SeatJevMeta,
+} from "./analytics.js";
+
+export {
+  rosterFocus,
+  hireShift,
+  estimateTokens,
+  protocolTokens,
+  CHARS_PER_TOKEN,
+  FINDINGS_TOKENS,
+  TOOL_LOOP_TOKENS,
+  CONSIDER_MATCH_PRIOR,
+  STRONGLY_MATCH_PRIOR,
+} from "./focus.js";
+export type {
+  LoadSeat,
+  SeatFocus,
+  RosterFocus,
+  HireShift,
+  TokenParts,
+  AlwaysBreakdown,
+  OverlapCluster,
+  MixSource,
+  MatchSource,
+  CompiledLoad,
+} from "./focus.js";
+
+export {
+  JEV_WORTH_FLOOR,
+  DEFAULT_CONSIDER_FLOOR,
+  DEFAULT_STRONGLY_CONSIDER_FLOOR,
+  floorForSeat,
+  rankSeats,
+  jevOutcomeToConsult,
+  mergeDecisionWithTrailer,
+  isProtocolMiss,
+} from "./jev.js";
+export type { JevFloors, JevDecision, EffectiveConsult, ConsultOverride, MergedConsult } from "./jev.js";

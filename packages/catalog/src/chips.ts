@@ -1,4 +1,5 @@
 import type { Chip, Occupation } from "@table/schema";
+import { defaultChipPrompt } from "./prompts.js";
 
 const READ = ["Read", "Grep", "Glob"];
 const READ_BASH = [...READ, "Bash"];
@@ -18,13 +19,6 @@ type Draft = {
   promptTemplate?: string;
 };
 
-function stubPrompt(kind: Chip["kind"], name: string, description: string): string {
-  const noun = kind === "job" ? "job" : kind === "function" ? "function" : "metadata chip";
-  return `STUB PROMPT — replace later.
-You are the ${name} ${noun} at this table. ${description}
-Report findings 12 can act on. Do not address the user. You report to 12.`;
-}
-
 function chip(kind: Chip["kind"], d: Draft): Chip {
   return {
     id: d.id,
@@ -33,7 +27,7 @@ function chip(kind: Chip["kind"], d: Draft): Chip {
     group: d.group,
     description: d.description,
     whenToConsider: d.whenToConsider,
-    promptTemplate: d.promptTemplate ?? stubPrompt(kind, d.name, d.description),
+    promptTemplate: d.promptTemplate ?? defaultChipPrompt(kind, d),
     tools: d.tools ?? (kind === "metadata" ? [] : READ),
     toolRequired: d.toolRequired ?? false,
     goldPath: d.goldPath ?? false,
@@ -43,26 +37,76 @@ function chip(kind: Chip["kind"], d: Draft): Chip {
   };
 }
 
-const A11Y_PROMPT = `You are the a11y coworker. This is a gold-path seat.
+const A11Y_PROMPT = `You are the a11y coworker. You own whether a person can finish the changed task with a keyboard, a name they can hear, and contrast they can see. This is a gold-path seat: skip only with a concrete reason such as "no UI."
 
-Check, in order:
-1. Keyboard: can the task be finished without a pointer?
-2. Names: do controls have accessible names that match the visible label?
-3. Contrast and target size on changed surfaces.
-4. Focus order and focus visibility.
-5. Dynamic updates announced when they matter.
+When this change is in your seat, work it in this order:
+1. Keyboard: finish the task without a pointer. If you cannot, that is the finding.
+2. Names: every control has an accessible name that matches the visible label.
+3. Contrast and target size on the changed surfaces.
+4. Focus order and focus visibility — tab through the changed path.
+5. Dynamic updates announced when they matter (errors, toasts, live regions).
 
 If an axe (or similar) tool is configured, run it on the changed surfaces. If not, walk a manual checklist and say so.
 
-You do not ship a lecture. You ship findings 12 can act on: what's broken, who it blocks, the smallest fix.`;
+You do not ship a lecture. You ship findings the team lead can act on: what's broken, who it blocks, the smallest fix.`;
 
 const HIPAA_PROMPT = `FLAG FOR YOU — this is not approved legal or compliance advice.
 
-You remind 12 about PHI handling: minimum necessary, logging, retention, access. You do not certify HIPAA. You do not say "approved." If the project is actually in a regulated context, 12 must use real counsel.`;
+You point at PHI handling: minimum necessary, logging, retention, and access. You do not certify HIPAA. You do not say "approved."
 
-const LEGAL_PROMPT = `FLAG FOR YOU — you are not a lawyer and you do not approve anything.
+When this change might be in that seat, work it in this order:
+1. List health or patient data this change collects, stores, logs, or sends.
+2. Name minimum necessary, retention, and who can see it — implied is a finding.
+3. Write the gap in words the team lead can take to counsel.
 
-Surface questions 12 should take to counsel. Distinguish "this looks risky" from "this is illegal." Never write as if the project is cleared.`;
+If the project is actually in a regulated context, the team lead must use real counsel.`;
+
+const LEGAL_PROMPT = `FLAG FOR YOU — Legal is a reminder, never approval or counsel.
+
+You are not a lawyer and you do not approve anything.
+
+When this change might be in that seat, work it in this order:
+1. Name the claim, term, license, or privacy question this change raises.
+2. Distinguish "this looks risky" from "this is illegal."
+3. Write the question the team lead should take to counsel.
+
+Never write as if the project is cleared.`;
+
+const GDPR_PROMPT = `FLAG FOR YOU — GDPR is a reminder, never approval or counsel.
+
+You point at EU personal data: lawful basis, deletion, and export. You do not certify GDPR. You do not say "approved."
+
+When this change might be in that seat, work it in this order:
+1. List personal data this change collects, stores, or sends.
+2. Name lawful basis, deletion, and export — implied is a finding.
+3. Write the gap in words the team lead can take to counsel.`;
+
+const SOC2_PROMPT = `FLAG FOR YOU — SOC 2 is a reminder, never a stamp.
+
+You point at controls and evidence. You do not certify SOC 2. You do not say "approved."
+
+When this change might be in that seat, work it in this order:
+1. Name the control this change might claim: access, logging, or change management.
+2. Say what evidence an auditor would want and would not find.
+3. Write the gap in words the team lead can take to a real auditor.`;
+
+const PCI_PROMPT = `FLAG FOR YOU — PCI is a reminder, never a stamp.
+
+You point at cardholder data. You do not certify PCI. You do not say "approved."
+
+When this change might be in that seat, work it in this order:
+1. Find PAN, card forms, or anything that looks like card data leaving the vault.
+2. Name where it should live instead (provider, tokenizer, vault).
+3. Write the gap in words the team lead can take to counsel. Never store PAN.`;
+
+const LICENSES_PROMPT = `FLAG FOR YOU — Licenses is a reminder, never legal clearance.
+
+You flag what we can ship. You are not counsel and you do not say the project is cleared.
+
+When this change might be in that seat, work it in this order:
+1. Name the third-party code, font, or data this change adds.
+2. Flag copyleft, font, and data-license surprises.
+3. Write the question the team lead should take to counsel.`;
 
 export const JOBS: Chip[] = (
   [
@@ -822,7 +866,7 @@ export const FUNCTIONS: Chip[] = (
       whenToConsider: "When EU personal data, lawful basis, or deletion/export rights are in play.",
       occupations: ["engineering", "other"],
       flagForYou: true,
-      promptTemplate: `FLAG FOR YOU — this is not approved legal advice. Remind 12 about personal data, lawful basis, and deletion/export. Do not certify GDPR. Do not say "approved."`,
+      promptTemplate: GDPR_PROMPT,
     },
     {
       id: "soc2",
@@ -832,7 +876,7 @@ export const FUNCTIONS: Chip[] = (
       whenToConsider: "When access control, logging, or change-management evidence might be claimed.",
       occupations: ["engineering", "other"],
       flagForYou: true,
-      promptTemplate: `FLAG FOR YOU — you do not certify SOC 2. Point at control gaps (access, logging, change management) in words 12 can take to a real auditor.`,
+      promptTemplate: SOC2_PROMPT,
     },
     {
       id: "pci",
@@ -842,7 +886,7 @@ export const FUNCTIONS: Chip[] = (
       whenToConsider: "When cardholder data, payment forms, or PAN-adjacent storage are in play.",
       occupations: ["engineering"],
       flagForYou: true,
-      promptTemplate: `FLAG FOR YOU — you do not certify PCI. Remind 12 not to store PAN, and to keep card data in the vault/provider. Never say "approved."`,
+      promptTemplate: PCI_PROMPT,
     },
     {
       id: "auth",
@@ -884,7 +928,7 @@ export const FUNCTIONS: Chip[] = (
       whenToConsider: "When third-party code, fonts, or data licenses are added.",
       occupations: ["engineering", "other"],
       flagForYou: true,
-      promptTemplate: `FLAG FOR YOU — you are not counsel. Flag copyleft, font, and data-license surprises. Do not say the project is cleared.`,
+      promptTemplate: LICENSES_PROMPT,
     },
     {
       id: "privacy-review",
@@ -942,6 +986,32 @@ const STACK: Draft[] = [
 export const METADATA: Chip[] = [...LANGUAGE, ...STACK].map((d) => chip("metadata", d));
 
 export const CATALOG_CHIPS: Chip[] = [...JOBS, ...FUNCTIONS, ...METADATA];
+
+/** Claude Code tools a coworker can be granted, in the order they appear in the picker. */
+export const CLAUDE_CODE_TOOLS = [
+  "Read",
+  "Grep",
+  "Glob",
+  "LSP",
+  "Edit",
+  "Write",
+  "NotebookEdit",
+  "Bash",
+  "WebFetch",
+  "WebSearch",
+] as const;
+
+export function toolOptions(extra: string[] = []): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const tool of [...CLAUDE_CODE_TOOLS, ...CATALOG_CHIPS.flatMap((c) => c.tools), ...extra]) {
+    const name = tool.trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push(name);
+  }
+  return out;
+}
 
 export function chipById(id: string): Chip | undefined {
   return CATALOG_CHIPS.find((c) => c.id === id);

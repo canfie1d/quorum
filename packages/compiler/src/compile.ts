@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Harness } from "@table/schema";
+import { AGENT_DIRS, TABLE_AGENT_FOOTER } from "./agents.js";
 import { TABLE_LIB_MJS, PROMPT_SUBMIT_MJS, STOP_HOOK_MJS, renderSettingsJson } from "./hooks.js";
 import {
   agentFilename,
@@ -98,13 +99,22 @@ export function applyCompile(root: string, harness: Harness): ApplyResult {
   if (fs.existsSync(agentsDir)) {
     for (const name of fs.readdirSync(agentsDir)) {
       const rel = `.claude/agents/${name}`;
-      if (!expectedAgents.has(rel) && name.endsWith(".md")) {
-        // Leave unknown agents; Table only owns files it compiled that disappeared from harness.
-        const owned = fs.readFileSync(path.join(agentsDir, name), "utf8").includes("You report to 12.");
-        if (owned && !expectedAgents.has(rel)) {
-          fs.unlinkSync(path.join(agentsDir, name));
-        }
+      if (name.endsWith(".md") && !expectedAgents.has(rel)) {
+        const text = fs.readFileSync(path.join(agentsDir, name), "utf8");
+        const owned = text.includes(TABLE_AGENT_FOOTER);
+        if (owned) fs.unlinkSync(path.join(agentsDir, name));
       }
+    }
+  }
+
+  const cursorAgents = path.join(root, ".cursor", "agents");
+  if (fs.existsSync(cursorAgents)) {
+    for (const seat of harness.seats) {
+      const name = agentFilename(seat);
+      const cursorFile = path.join(cursorAgents, name);
+      if (!fs.existsSync(cursorFile)) continue;
+      fs.writeFileSync(cursorFile, renderAgentMarkdown(seat));
+      written.push(`.cursor/agents/${name}`);
     }
   }
 
@@ -123,13 +133,13 @@ export function protocolFilesPresent(root: string): {
   hooks: boolean;
 } {
   const has = (p: string) => fs.existsSync(path.join(root, p));
-  const agentsDir = path.join(root, ".claude", "agents");
-  const agentFiles = has(".claude/agents")
-    ? fs.readdirSync(agentsDir).filter((n) => n.endsWith(".md"))
-    : [];
+  const agentFiles = AGENT_DIRS.some((rel) => {
+    const dir = path.join(root, rel);
+    return has(rel) && fs.readdirSync(dir).some((name) => name.endsWith(".md"));
+  });
   return {
     claudeMd: has("CLAUDE.md") && fs.readFileSync(path.join(root, "CLAUDE.md"), "utf8").includes("BEGIN TABLE GENERATED"),
-    agents: agentFiles.length > 0,
+    agents: agentFiles,
     skill: has(".claude/skills/table-roster/SKILL.md"),
     hooks:
       has(".claude/hooks/table-prompt-submit.mjs") &&

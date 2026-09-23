@@ -3,9 +3,6 @@ import { z } from "zod";
 export const CATALOG_VERSION = "1.1.0";
 export const HARNESS_VERSION = 1 as const;
 
-export const PlacementSchema = z.enum(["seated", "bench"]);
-export type Placement = z.infer<typeof PlacementSchema>;
-
 export const WeightSchema = z.enum(["consider", "stronglyConsider"]);
 export type Weight = z.infer<typeof WeightSchema>;
 
@@ -41,6 +38,7 @@ export type ManagerBrief = z.infer<typeof ManagerBriefSchema>;
 
 export const ManagerSchema = z.object({
   title: z.string().default(""),
+  prompt: z.string().default(""),
   brief: ManagerBriefSchema.default({}),
   interviewCompletedAt: z.string().datetime().optional(),
 });
@@ -49,7 +47,6 @@ export type Manager = z.infer<typeof ManagerSchema>;
 export const SeatSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  placement: PlacementSchema,
   jobChip: z.string().min(1),
   functionChips: z.array(z.string()).default([]),
   metadataChips: z.array(z.string()).default([]),
@@ -65,6 +62,25 @@ export const PermissionsSchema = z.object({
   canTouch: z.array(z.string()).default([]),
 });
 export type Permissions = z.infer<typeof PermissionsSchema>;
+
+/**
+ * Optional roster decider. Off by default so v1 "no auth, local folder" keeps working
+ * without a cloud key. When enabled, the compiled hooks POST a System One server —
+ * open-source jeff/OpenJev on localhost:8000 by default, or TypeSafe if
+ * TYPESAFE_API_KEY is set. `endpoint` and `model` pin the target; JEV_ENDPOINT /
+ * TYPESAFE_BASE_URL / JEV_MODEL override at runtime. Floors set how sure the
+ * model must be that a seat matches before it can spawn. There is no numeric
+ * spawn cap: Jev then decides whether that seat's token cost is worth the risk
+ * of poor work if they sit the prompt out.
+ */
+export const JevConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  considerFloor: z.number().min(0).max(1).default(0.55),
+  stronglyConsiderFloor: z.number().min(0).max(1).default(0.35),
+  endpoint: z.string().min(1).optional(),
+  model: z.string().min(1).optional(),
+});
+export type JevConfig = z.infer<typeof JevConfigSchema>;
 
 export const DoneItemSchema = z.object({
   id: z.string(),
@@ -88,6 +104,7 @@ export const HarnessSchema = z.object({
   manager: ManagerSchema.default({}),
   seats: z.array(SeatSchema).default([]),
   permissions: PermissionsSchema.default({}),
+  jev: JevConfigSchema.default({}),
   done: z.array(DoneItemSchema).default([]),
   baselineAt: z.string().datetime().optional(),
   seatsActivatedAt: z.string().datetime().optional(),
@@ -122,6 +139,7 @@ export function emptyHarness(now = new Date().toISOString()): Harness {
     baselineAt: now,
     manager: {
       title: "",
+      prompt: "",
       brief: {
         done: "",
         decideVsDelegate: "",
@@ -141,10 +159,19 @@ export function parseHarness(input: unknown): Harness {
   return HarnessSchema.parse(input);
 }
 
-export function managerBriefIsFilled(manager: Manager): boolean {
+/** Job besides the table role. "Team lead" is the seat, not a second title. */
+export function distinctManagerTitle(title: string | undefined): string {
+  const t = (title ?? "").trim();
+  if (!t) return "";
+  if (t.toLowerCase() === "team lead") return "";
+  return t;
+}
+
+export function managerPersonaText(manager: Manager): string {
   const { brief } = manager;
-  const text = [
-    manager.title,
+  return [
+    distinctManagerTitle(manager.title),
+    manager.prompt,
     brief.done,
     brief.decideVsDelegate,
     brief.conflictPolicy,
@@ -153,15 +180,28 @@ export function managerBriefIsFilled(manager: Manager): boolean {
   ]
     .join(" ")
     .trim();
-  return manager.title.trim().length > 0 && text.length > manager.title.trim().length;
 }
 
+export function managerBriefIsFilled(manager: Manager): boolean {
+  if (manager.prompt?.trim()) return true;
+  const title = distinctManagerTitle(manager.title);
+  if (!title) return false;
+  return managerPersonaText(manager).length > title.length;
+}
+
+/** Coworker chairs that fit around the table. Overflow sits on the bench. */
+export const TABLE_SEAT_CAPACITY = 6;
+
 export function seatedSeats(harness: Harness): Seat[] {
-  return harness.seats.filter((s) => s.placement === "seated");
+  return harness.seats;
+}
+
+export function tableSeats(harness: Harness): Seat[] {
+  return harness.seats.slice(0, TABLE_SEAT_CAPACITY);
 }
 
 export function benchSeats(harness: Harness): Seat[] {
-  return harness.seats.filter((s) => s.placement === "bench");
+  return harness.seats.slice(TABLE_SEAT_CAPACITY);
 }
 
 export function seatChipIds(seat: Seat): string[] {

@@ -1,4 +1,5 @@
 import {
+  distinctManagerTitle,
   LOCKED_PROTOCOL_RULES,
   managerBriefIsFilled,
   TABLE_BLOCK_BEGIN,
@@ -9,9 +10,17 @@ import {
 import { chipById, seatPrompt } from "@table/catalog";
 
 function briefLines(harness: Harness): string[] {
+  const prompt = harness.manager.prompt?.trim();
+  const title = distinctManagerTitle(harness.manager.title);
+  if (prompt) {
+    const lines: string[] = [];
+    if (title) lines.push(`**Title:** ${title}`);
+    lines.push(prompt);
+    return lines;
+  }
   const b = harness.manager.brief;
   const lines: string[] = [];
-  if (harness.manager.title.trim()) lines.push(`**Title:** ${harness.manager.title.trim()}`);
+  if (title) lines.push(`**Title:** ${title}`);
   if (b.done.trim()) lines.push(`**Done looks like:** ${b.done.trim()}`);
   if (b.decideVsDelegate.trim()) lines.push(`**Decide vs delegate:** ${b.decideVsDelegate.trim()}`);
   if (b.conflictPolicy.trim()) lines.push(`**Conflict policy:** ${b.conflictPolicy.trim()}`);
@@ -29,33 +38,29 @@ function rosterLine(seat: Seat): string {
     .join(" · ");
   const flag = [seat.jobChip, ...seat.functionChips].some((id) => chipById(id)?.flagForYou);
   const flagNote = flag ? " (flag for you — not approved)" : "";
-  return `- **${seat.name}** (${seat.placement}, ${seat.weight}${flagNote}) — ${chips}. When: ${seat.whenToConsider}`;
+  return `- **${seat.name}** (${seat.weight}${flagNote}) — ${chips}. When: ${seat.whenToConsider}`;
 }
 
 export function renderClaudeMdBlock(harness: Harness): string {
-  const seated = harness.seats.filter((s) => s.placement === "seated");
-  const bench = harness.seats.filter((s) => s.placement === "bench");
   const filled = managerBriefIsFilled(harness.manager);
   const brief = briefLines(harness);
+  const extraTitle = distinctManagerTitle(harness.manager.title);
   const body = [
     TABLE_BLOCK_BEGIN,
-    "# Table",
+    "# Quorum",
     "",
-    `You are **12**, the manager of this project.${harness.manager.title.trim() ? ` Your title at the table is ${harness.manager.title.trim()}.` : ""}`,
+    `You are the **team lead** of this project.${extraTitle ? ` Your title at the table is ${extraTitle}.` : ""}`,
     "",
     filled
-      ? "## Manager brief"
-      : "## Manager brief\n\n_12 is still a draft. Open Table to finish the brief. Do not invent a personality._",
+      ? "## Team lead brief"
+      : "## Team lead brief\n\n_The team lead brief is still a draft. Open Quorum to finish it. Do not invent a personality._",
     filled ? "" : "",
     ...brief,
     "",
-    "Your teammates are custom agents under `.claude/agents/`. Roster cards and the consider/skip protocol are injected by Table at prompt time (Skill + UserPromptSubmit hook). **Do not copy the protocol into this file.** This block is generated from `.table/harness.json`.",
+    "Your teammates are custom agents under `.claude/agents/`. Roster cards and the consider/skip protocol are injected by Quorum at prompt time (Skill + UserPromptSubmit hook). **Do not copy the protocol into this file.** This block is generated from `.table/harness.json`.",
     "",
-    "### Seated",
-    seated.length ? seated.map(rosterLine).join("\n") : "_No one seated._",
-    "",
-    "### Bench",
-    bench.length ? bench.map(rosterLine).join("\n") : "_Bench is empty._",
+    "### Roster",
+    harness.seats.length ? harness.seats.map(rosterLine).join("\n") : "_No one seated._",
     "",
     harness.permissions.canTouch.length
       ? `### Can touch\n${harness.permissions.canTouch.map((p) => `- ${p}`).join("\n")}`
@@ -109,7 +114,7 @@ When to consider: ${seat.whenToConsider}
 Weight: ${seat.weight}
 Tools: ${seat.tools.join(", ") || "none listed"}
 
-You report to 12. Do not address the user directly. Keep findings short enough to put in 12's answer.
+You report to the team lead. Do not address the user directly. Keep findings short enough to put in the team lead's answer.
 `;
   return `${front}\n\n${body}`;
 }
@@ -131,39 +136,31 @@ function yamlEscape(value: string): string {
 }
 
 export function renderRosterCards(harness: Harness): string {
-  if (harness.seats.length === 0) return "_No roster. 12 works alone._";
-  const seated = harness.seats.filter((s) => s.placement === "seated");
-  const bench = harness.seats.filter((s) => s.placement === "bench");
+  if (harness.seats.length === 0) return "_No roster. The team lead works alone._";
   const card = (seat: Seat) => {
     const flag = [seat.jobChip, ...seat.functionChips].some((id) => chipById(id)?.flagForYou);
     return `### ${seat.name} (\`${seat.id}\`)
-- placement: ${seat.placement}
 - weight: ${seat.weight}
 - whenToConsider: ${seat.whenToConsider}
 - tools: ${seat.tools.join(", ") || "—"}
 - agent file: .claude/agents/${agentFilename(seat)}${flag ? "\n- flag for you: never approved" : ""}`;
   };
-  return [
-    seated.length ? `## Seated\n\n${seated.map(card).join("\n\n")}` : "",
-    bench.length ? `## Bench\n\n${bench.map(card).join("\n\n")}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  return harness.seats.map(card).join("\n\n");
 }
 
 export function renderSkillMarkdown(harness: Harness): string {
   return `---
 name: table-roster
-description: Always-on Table roster for this repo. Load on every conversation. Contains teammate cards and the locked consider/skip protocol. 12 answers; teammates are subagents.
+description: Always-on Quorum roster for this repo. Load on every conversation. Contains teammate cards and the locked consider/skip protocol. The team lead answers; teammates are subagents.
 ---
 
-# Table roster
+# Quorum roster
 
 This skill is generated from \`.table/harness.json\`. Do not edit it by hand.
 
-## Manager (12)
+## Team lead
 
-${briefLines(harness).join("\n") || "_Draft 12 — brief is empty._"}
+${briefLines(harness).join("\n") || "_Draft team lead — brief is empty._"}
 
 ${renderRosterCards(harness)}
 
@@ -174,17 +171,19 @@ ${LOCKED_PROTOCOL_RULES}
 }
 
 export function renderTableReadme(): string {
-  return `# Table harness
+  return `# Quorum harness
 
-\`.table/harness.json\` is the source of truth. The Table app compiles it into:
+\`.table/harness.json\` is the source of truth. The Quorum app compiles it into:
 
 - a generated block in \`CLAUDE.md\`
-- \`.claude/agents/*.md\` (one file per seated/bench coworker)
+- \`.claude/agents/*.md\` (one file per coworker)
 - \`.claude/skills/table-roster/\` (roster cards)
 - \`.claude/hooks/table-*.mjs\` plus entries in \`.claude/settings.json\`
 
-The consider/skip protocol is **locked**. It lives in the Skill and the UserPromptSubmit hook, not in 12's editable brief.
+The consider/skip protocol is **locked**. It lives in the Skill and the UserPromptSubmit hook, not in the team lead's editable brief.
 
 Runtime events append to \`runs.jsonl\`. Do not treat generated markdown as the model.
+
+To let an open-source System One server (jeff, OpenJev, or anything speaking \`POST /v1/systemone\`) match the roster, set \`"jev": { "enabled": true }\` in \`harness.json\` and run the server on \`http://127.0.0.1:8000\`. Pin a different target with \`jev.endpoint\` / \`jev.model\`, or at runtime with \`JEV_ENDPOINT\` / \`TYPESAFE_BASE_URL\` / \`JEV_MODEL\`. A \`TYPESAFE_API_KEY\` still selects TypeSafe's hosted Jev.
 `;
 }

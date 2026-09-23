@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { benchSeats, managerBriefIsFilled, managerPersonaText, rosterFocus, tableSeats, type Harness, type Seat } from "@table/schema";
 import {
   CATALOG_CHIPS,
@@ -29,6 +29,7 @@ import { LoadSheet } from "./LoadSheet";
 import { RoundTable } from "./RoundTable";
 import { SeatModal, type SeatModalTarget } from "./SeatModal";
 import { SkipFeedback } from "./SkipFeedback";
+import { rememberSplashDismissed, Splash, splashWasDismissed } from "./Splash";
 import { withViewTransition, seatViewTransitionName } from "./viewTransition";
 
 type Selection = typeof MANAGER_ID | string | null;
@@ -47,6 +48,8 @@ export function App() {
   const [loadClosing, setLoadClosing] = useState(false);
   const [draft, setDraft] = useState<Harness | null>(null);
   const [fileAsk, setFileAsk] = useState<{ root: string } | null>(null);
+  const [splashOpen, setSplashOpen] = useState(() => !splashWasDismissed());
+  const splashReturnFocus = useRef<HTMLElement | null>(null);
   const draftRef = useRef<Harness | null>(null);
   const snapRef = useRef<ProjectSnapshot | null>(null);
   const fileAskResolve = useRef<((ok: boolean) => void) | null>(null);
@@ -152,9 +155,26 @@ export function App() {
     };
   }, []);
 
+  const openSplash = useCallback(() => {
+    splashReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSplashOpen(true);
+  }, []);
+
+  const closeSplash = useCallback(() => {
+    rememberSplashDismissed();
+    setSplashOpen(false);
+    const back = splashReturnFocus.current;
+    splashReturnFocus.current = null;
+    window.requestAnimationFrame(() => back?.focus());
+  }, []);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
+      if (splashOpen) {
+        closeSplash();
+        return;
+      }
       if (fileAsk) {
         settleFileConsent(false);
         return;
@@ -177,7 +197,7 @@ export function App() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openSeat, hiring, expandedId, loadOpen, fileAsk]);
+  }, [openSeat, hiring, expandedId, loadOpen, fileAsk, splashOpen, closeSplash]);
 
   function collapseCard() {
     withViewTransition(() => {
@@ -256,45 +276,54 @@ export function App() {
   }
 
   if (!snap || !harness) {
-    if (booting && !fileAsk) return null;
+    if (booting && !fileAsk && !splashOpen) return null;
+    const showConnect = !booting || Boolean(fileAsk);
     return (
-      <div className="connect">
-        <p className="eyebrow">Quorum</p>
-        <h1>Fill your seat. Then seat the table.</h1>
-        <p className="help">
-          v1 is local — pick a Claude Code project folder. No auth. The picture is how you manage the
-          teammates.
-        </p>
-        {error ? (
-          <p className="help">{error}</p>
-        ) : (
-          <p className="help">Pick a folder. Quorum asks once before creating files there.</p>
-        )}
-        <div className="connect-row">
-          <input value={path} placeholder="/path/to/repo" onChange={(e) => setPath(e.target.value)} />
-          <button type="button" className="solid-btn" onClick={() => void chooseFolder()}>
-            Choose folder
-          </button>
-          <button
-            type="button"
-            className="solid-btn"
-            onClick={() =>
-              void connect(path).catch((err: unknown) => {
-                setError(err instanceof Error ? err.message : String(err));
-              })
-            }
-          >
-            Open
-          </button>
-        </div>
-        {fileAsk ? (
-          <FileConsentDialog
-            root={fileAsk.root}
-            onCreate={() => settleFileConsent(true)}
-            onCancel={() => settleFileConsent(false)}
-          />
+      <>
+        {showConnect ? (
+          <div className="connect" inert={splashOpen || undefined}>
+            <p className="eyebrow">Quorum</p>
+            <h1>Fill your seat. Then seat the table.</h1>
+            <p className="help">
+              v1 is local — pick a Claude Code project folder. No auth. The picture is how you manage the
+              teammates.
+            </p>
+            {error ? (
+              <p className="help">{error}</p>
+            ) : (
+              <p className="help">Pick a folder. Quorum asks once before creating files there.</p>
+            )}
+            <div className="connect-row">
+              <input value={path} placeholder="/path/to/repo" onChange={(e) => setPath(e.target.value)} />
+              <button type="button" className="solid-btn" onClick={() => void chooseFolder()}>
+                Choose folder
+              </button>
+              <button
+                type="button"
+                className="solid-btn"
+                onClick={() =>
+                  void connect(path).catch((err: unknown) => {
+                    setError(err instanceof Error ? err.message : String(err));
+                  })
+                }
+              >
+                Open
+              </button>
+            </div>
+            <button type="button" className="text-btn" onClick={openSplash}>
+              How this works
+            </button>
+            {fileAsk ? (
+              <FileConsentDialog
+                root={fileAsk.root}
+                onCreate={() => settleFileConsent(true)}
+                onCancel={() => settleFileConsent(false)}
+              />
+            ) : null}
+          </div>
         ) : null}
-      </div>
+        {splashOpen ? <Splash onClose={closeSplash} /> : null}
+      </>
     );
   }
 
@@ -428,12 +457,16 @@ export function App() {
   };
 
   return (
-    <div className="app">
+    <>
+    <div className="app" inert={splashOpen || undefined}>
       <header className="topbar">
         <div className="wordmark">
           <h1>Quorum</h1>
         </div>
         <div className="top-actions">
+          <button type="button" className="text-btn" onClick={openSplash}>
+            How this works
+          </button>
           <span
             className="health-pin"
             data-status={snap.health.status}
@@ -556,6 +589,8 @@ export function App() {
         />
       ) : null}
     </div>
+    {splashOpen ? <Splash onClose={closeSplash} /> : null}
+    </>
   );
 }
 

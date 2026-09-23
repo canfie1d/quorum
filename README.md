@@ -4,6 +4,8 @@ The editor of record for a **Claude Code** project harness.
 
 Agentic work needs config. Lay users can’t see it. Quorum is the picture of a round table — you at the head, hired seats around it — and **the picture is how you manage the harness**. It writes files into the user’s git repo. Analytics tell you if the picture is real.
 
+![Quorum: a product lead at the head, hired seats around the project](docs/quorum.png)
+
 This is a **standalone product**. It is not the recipe/chef app.
 
 ## v1 wedge

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node .claude/hooks/table-prompt-submit.mjs"
+            "command": "node .claude/hooks/quorum-prompt-submit.mjs"
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node .claude/hooks/table-stop.mjs"
+            "command": "node .claude/hooks/quorum-stop.mjs"
           }
         ]
       }

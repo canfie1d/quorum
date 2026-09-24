@@ -63,7 +63,7 @@ describe("harness schema", () => {
 describe("trailer parser", () => {
   it("parses used/skipped/ghost lines", () => {
     const text = `Here is the change.
-<!--table:consult
+<!--quorum:consult
 class:work
 a11y:skipped:no UI
 qa:used
@@ -90,12 +90,12 @@ describe("prompt heuristics", () => {
 });
 
 describe("health", () => {
-  it("asks to fill the manager seat before hiring when the table is empty", () => {
+  it("stays a draft when the table has no coworkers", () => {
     const harness = emptyHarness("2026-09-21T12:00:00.000Z");
     const report = computeHealth(harness);
     expect(report.status).toBe("draft");
     expect(report.reasons.some((r) => r.code === "no_seats")).toBe(true);
-    expect(report.reasons.some((r) => r.code === "manager_thin")).toBe(true);
+    expect(report.reasons.some((r) => r.code === "manager_thin")).toBe(false);
     expect(report.reasons.map((r) => r.detail).join(" ")).not.toMatch(/a11y/i);
   });
 
@@ -118,7 +118,7 @@ describe("health", () => {
       promptMode: "template",
     });
     const report = computeHealth(harness, {
-      protocolFiles: { claudeMd: true, agents: true, skill: true, hooks: true },
+      protocolFiles: { claudeMd: true, agents: true, hooks: true },
     });
     expect(report.status).toBe("gaps");
     expect(report.reasons.some((r) => r.code === "missing_when")).toBe(true);
@@ -129,7 +129,7 @@ describe("health", () => {
     const runs = workRuns(3, true);
     const report = computeHealth(harness, {
       runs,
-      protocolFiles: { claudeMd: true, agents: true, skill: true, hooks: true },
+      protocolFiles: { claudeMd: true, agents: true, hooks: true },
     });
     expect(report.status).toBe("unproven");
     expect(report.workPromptCount).toBe(3);
@@ -140,7 +140,7 @@ describe("health", () => {
     const runs = workRuns(WORK_PROMPTS_TO_PROVE, true);
     const report = computeHealth(harness, {
       runs,
-      protocolFiles: { claudeMd: true, agents: true, skill: true, hooks: true },
+      protocolFiles: { claudeMd: true, agents: true, hooks: true },
     });
     expect(report.status).toBe("working");
   });
@@ -302,15 +302,14 @@ describe("roster focus", () => {
     expect(focus.measured).toBe(false);
   });
 
-  it("uses compiled files as the always-on skill and agent-file sizes", () => {
-    const skill = "SKILL".repeat(200);
+  it("uses compiled agent files for spawn size", () => {
     const agent = "AGENT FILE".repeat(80);
     const focus = rosterFocus({
       seats: [loadSeat("qa", "QA", { tools: ["Read"] })],
-      compiled: { skill, agents: { qa: agent } },
+      compiled: { agents: { qa: agent } },
     });
     expect(focus.measured).toBe(true);
-    expect(focus.alwaysTokens).toBe(estimateTokens(skill));
+    expect(focus.alwaysBreakdown.skillChrome).toBe(0);
     expect(focus.seats[0]?.fileTokens).toBe(estimateTokens(agent));
   });
 

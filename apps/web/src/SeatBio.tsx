@@ -1,24 +1,12 @@
-import { distinctManagerTitle, type Seat, type SeatJevMeta } from "@table/schema";
-import { chipById, seatPrompt } from "@table/catalog";
+import { type Seat, type SeatJevMeta } from "@quorum/schema";
+import { chipById, seatPrompt } from "@quorum/catalog";
 import { SheetClose } from "./SheetClose";
 
 export type SeatState = "idle" | "lit" | "skipped" | "ghost";
-export type BioAnchor = "below" | "above" | "right";
+export type BioAnchor = "below" | "above";
 export type BioShift = "center" | "east" | "west";
 
-type ManagerBioProps = {
-  kind: "manager";
-  title: string;
-  filled: boolean;
-  promptBlurb: string;
-  transitionName?: string;
-  anchor: BioAnchor;
-  shift?: BioShift;
-  onOpenDetails: () => void;
-  onClose: () => void;
-};
-
-type CoworkerBioProps = {
+type SeatBioProps = {
   kind: "seat";
   seat: Seat;
   state: SeatState;
@@ -31,57 +19,15 @@ type CoworkerBioProps = {
   onClose: () => void;
 };
 
-export type SeatBioProps = ManagerBioProps | CoworkerBioProps;
-
 export function SeatBio(props: SeatBioProps) {
   switch (props.kind) {
-    case "manager":
-      return <ManagerCard {...props} />;
     case "seat":
       return <CoworkerCard {...props} />;
     default: {
-      const _exhaustive: never = props;
+      const _exhaustive: never = props.kind;
       return _exhaustive;
     }
   }
-}
-
-function ManagerCard({
-  title,
-  filled,
-  promptBlurb,
-  transitionName,
-  anchor,
-  shift = "center",
-  onOpenDetails,
-  onClose,
-}: ManagerBioProps) {
-  const extraTitle = distinctManagerTitle(title);
-  return (
-    <div
-      className="seat-bio"
-      data-anchor={anchor}
-      data-shift={shift}
-      data-kind="manager"
-      style={{ viewTransitionName: transitionName }}
-    >
-      <div className="plaque manager-card-head">
-        <SheetClose onClose={onClose} />
-        <b>YOU</b>
-        <span>team lead</span>
-      </div>
-      <div className="manager-card-body">
-        {filled && extraTitle ? <p className="seat-bio-role">{extraTitle}</p> : null}
-        <p className="seat-bio-when">
-          {filled ? "Teammates read you through this prompt." : "Fill this seat before you add anyone else."}
-        </p>
-        {promptBlurb ? <p className="seat-bio-quote">{promptBlurb}</p> : null}
-        <button type="button" className="ghost-btn" onClick={onOpenDetails}>
-          Configure
-        </button>
-      </div>
-    </div>
-  );
 }
 
 function CoworkerCard({
@@ -94,7 +40,7 @@ function CoworkerCard({
   positionAnchor,
   onOpenDetails,
   onClose,
-}: CoworkerBioProps) {
+}: SeatBioProps) {
   const job = chipById(seat.jobChip);
   const jobName = job?.name ?? seat.jobChip;
   const showJob = jobName.toLowerCase() !== seat.name.toLowerCase();
@@ -115,10 +61,16 @@ function CoworkerCard({
         <span>{seat.name}</span>
       </div>
       <div className="seat-card-body">
-        {showJob ? <p className="seat-bio-role">{jobName}</p> : null}
-        {status ? <StatusPill tone={status.tone} label={status.label} /> : null}
+        {showJob ?
+          <p className="seat-bio-role">{jobName}</p>
+        : null}
+        {status ?
+          <StatusPill tone={status.tone} label={status.label} />
+        : null}
         <p className="seat-bio-when">{bio || "No bio yet."}</p>
-        {promptBlurb ? <p className="seat-bio-quote">{promptBlurb}</p> : null}
+        {promptBlurb ?
+          <p className="seat-bio-quote">{promptBlurb}</p>
+        : null}
         <button type="button" className="ghost-btn" onClick={onOpenDetails}>
           Configure
         </button>
@@ -149,7 +101,11 @@ function coworkerStatus(
   if (meta?.overridden) return { tone: "over", label: "Overridden — they ran" };
   if (state === "lit") return { tone: "lit", label: "In on the last prompt" };
   if (state === "skipped") {
-    if (typeof meta?.p === "number") return { tone: "out", label: `Sat out · ${Math.round(meta.p * 100)}% match` };
+    if (typeof meta?.p === "number")
+      return {
+        tone: "out",
+        label: `Sat out · ${Math.round(meta.p * 100)}% match`,
+      };
     return { tone: "out", label: "Sat out" };
   }
   return null;
@@ -162,7 +118,10 @@ function blurb(text: string, max = 140): string {
   return `${trimmed.slice(0, max).trim()}…`;
 }
 
-export function bioAnchor(pos?: { x: number; y: number }, bench = false): BioAnchor {
+export function bioAnchor(
+  pos?: { x: number; y: number },
+  bench = false,
+): BioAnchor {
   if (bench) return "above";
   if (pos && pos.y > 0) return "above";
   return "below";

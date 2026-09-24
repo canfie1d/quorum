@@ -6,33 +6,32 @@ const STORAGE_KEY = "quorum.splash.dismissed";
 const BEATS = [
   {
     kicker: "The picture",
-    title: "You sit at the head.",
-    body: "Coworkers take the seats around you. What you arrange is written into the project: agents, a skill, and hooks Claude Code runs.",
+    title: "Coworkers sit around the table.",
+    body: "The coworkers you seat are written into the project as agents and hooks Claude Code runs.",
   },
   {
-    kicker: "Your seat",
-    title: "Fill your seat first.",
-    body: "Your brief is the team lead. Teammates read you through it. Other seats stay empty until that brief is in place.",
+    kicker: "Instructions",
+    title: "Write the page, or leave it blank.",
+    body: "What you write is added to the system prompt. Hiring does not wait on a blank page.",
   },
   {
     kicker: "Each prompt",
     title: "Pull in who the work needs.",
-    body: "On a real task, matching seats are used. The rest are skipped, with a reason you can call wrong.",
+    body: "On each prompt, matching seats are used. The rest are skipped, and you can mark a skip as wrong.",
   },
   {
     kicker: "Proof",
     title: "The picture has to hold up.",
-    body: "Health stays unproven until the table has been used. After that, you can see whether the right seats were considered.",
+    body: "Health stays unproven until you have enough work prompts. Then you can see whether the right seats were considered.",
   },
 ] as const;
 
 type BeatIndex = 0 | 1 | 2 | 3;
-type SeatId = "you" | "a" | "b" | "c" | "d";
-type SeatTone = "you" | "idle" | "used" | "skipped" | "dim";
+type SeatId = "a" | "b" | "c" | "d";
+type SeatTone = "idle" | "used" | "skipped" | "dim";
 type LabelPlace = "above" | "below" | "left" | "right";
 
 const SEATS: Array<{ id: SeatId; x: number; y: number; place: LabelPlace }> = [
-  { id: "you", x: 100, y: 126, place: "below" },
   { id: "a", x: 40, y: 74, place: "left" },
   { id: "b", x: 78, y: 32, place: "above" },
   { id: "c", x: 122, y: 32, place: "above" },
@@ -66,7 +65,9 @@ export function Splash({ onClose }: SplashProps) {
   const last = beat === BEATS.length - 1;
 
   useEffect(() => {
-    rootRef.current?.querySelector<HTMLElement>("[data-splash-primary]")?.focus();
+    rootRef.current
+      ?.querySelector<HTMLElement>("[data-splash-primary]")
+      ?.focus();
   }, []);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -88,7 +89,9 @@ export function Splash({ onClose }: SplashProps) {
     if (event.key !== "Tab") return;
     const root = rootRef.current;
     if (!root) return;
-    const items = [...root.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+    const items = [
+      ...root.querySelectorAll<HTMLElement>("button:not(:disabled)"),
+    ];
     const first = items[0];
     const lastItem = items[items.length - 1];
     if (!first || !lastItem) return;
@@ -132,24 +135,81 @@ export function Splash({ onClose }: SplashProps) {
                 <stop offset="70%" stopColor="#ffffff" stopOpacity="0" />
               </radialGradient>
             </defs>
-            <ellipse cx="100" cy="132" rx="62" ry="8" className="splash-floor" />
+            <ellipse
+              cx="100"
+              cy="132"
+              rx="62"
+              ry="8"
+              className="splash-floor"
+            />
             <rect x="60" y="50" width="80" height="48" rx="5" fill="#1a100c" />
-            <rect x="58" y="48" width="84" height="52" rx="5" fill="url(#splash-wood)" />
-            <rect x="64" y="54" width="72" height="40" rx="3" fill="url(#splash-felt)" />
-            <rect x="64" y="54" width="72" height="40" rx="3" fill="url(#splash-sheen)" />
-            <rect className="splash-inlay" x="58" y="48" width="84" height="52" rx="5" />
+            <rect
+              x="58"
+              y="48"
+              width="84"
+              height="52"
+              rx="5"
+              fill="url(#splash-wood)"
+            />
+            <rect
+              x="64"
+              y="54"
+              width="72"
+              height="40"
+              rx="3"
+              fill="url(#splash-felt)"
+            />
+            <rect
+              x="64"
+              y="54"
+              width="72"
+              height="40"
+              rx="3"
+              fill="url(#splash-sheen)"
+            />
+            <rect
+              className="splash-inlay"
+              x="58"
+              y="48"
+              width="84"
+              height="52"
+              rx="5"
+            />
+            {beat === 1 ?
+              <g className="splash-page" transform="rotate(-8 118 74)">
+                <path d="M108 64h12l6 6v16h-18z" />
+                <path d="M120 64v6h6" />
+              </g>
+            : null}
             {SEATS.map((seat) => (
-              <g key={seat.id} className={`splash-seat splash-seat-${toneFor(beat, seat.id)}`}>
+              <g
+                key={seat.id}
+                className={`splash-seat splash-seat-${toneFor(beat, seat.id)}`}
+              >
                 <circle cx={seat.x} cy={seat.y} r="7.2" />
                 <circle cx={seat.x} cy={seat.y} r="2.5" />
               </g>
             ))}
           </svg>
-          {beat === 0 ? (
-            <span className="splash-label" data-place="above" style={{ left: "50%", top: "14%" }}>
+          {beat === 0 ?
+            <span
+              className="splash-label"
+              data-place="above"
+              style={{ left: "50%", top: "14%" }}
+            >
               Coworkers
             </span>
-          ) : null}
+          : null}
+          {beat === 1 ?
+            <span
+              className="splash-label"
+              data-place="below"
+              style={{ left: "60%", top: "66%" }}
+            >
+              Instructions
+              <em>Optional</em>
+            </span>
+          : null}
           {SEATS.map((seat) => {
             const label = labelFor(beat, seat.id);
             if (!label) return null;
@@ -160,19 +220,24 @@ export function Splash({ onClose }: SplashProps) {
                 className="splash-label"
                 data-place={seat.place}
                 data-tone={label.tone}
-                style={{ left: `${(anchor.x / 200) * 100}%`, top: `${(anchor.y / 160) * 100}%` }}
+                style={{
+                  left: `${(anchor.x / 200) * 100}%`,
+                  top: `${(anchor.y / 160) * 100}%`,
+                }}
               >
                 {label.text}
-                {label.note ? <em>{label.note}</em> : null}
+                {label.note ?
+                  <em>{label.note}</em>
+                : null}
               </span>
             );
           })}
-          {beat === 3 ? (
+          {beat === 3 ?
             <span className="splash-health">
               <i />
               Unproven
             </span>
-          ) : null}
+          : null}
         </div>
         <div className="splash-copy">
           <ol className="splash-steps">
@@ -219,7 +284,10 @@ export function Splash({ onClose }: SplashProps) {
   );
 }
 
-function labelAnchor(seat: { x: number; y: number; place: LabelPlace }): { x: number; y: number } {
+function labelAnchor(seat: { x: number; y: number; place: LabelPlace }): {
+  x: number;
+  y: number;
+} {
   const gap = 18;
   switch (seat.place) {
     case "below":
@@ -247,15 +315,15 @@ function clampBeat(index: number): BeatIndex {
 function toneFor(beat: BeatIndex, id: SeatId): SeatTone {
   switch (beat) {
     case 0:
-      return id === "you" ? "you" : "idle";
+      return "idle";
     case 1:
-      return id === "you" ? "you" : "dim";
+      return "dim";
     case 2:
       if (id === "a") return "used";
       if (id === "d") return "skipped";
       return "dim";
     case 3:
-      return id === "you" ? "you" : "idle";
+      return "idle";
     default: {
       const _exhaustive: never = beat;
       return _exhaustive;
@@ -263,12 +331,14 @@ function toneFor(beat: BeatIndex, id: SeatId): SeatTone {
   }
 }
 
-function labelFor(beat: BeatIndex, id: SeatId): { text: string; note?: string; tone?: string } | null {
+function labelFor(
+  beat: BeatIndex,
+  id: SeatId,
+): { text: string; note?: string; tone?: string } | null {
   switch (beat) {
     case 0:
-      return id === "you" ? { text: "You" } : null;
     case 1:
-      return id === "you" ? { text: "You", note: "Your brief" } : null;
+      return null;
     case 2:
       if (id === "a") return { text: "Used", tone: "used" };
       if (id === "d") return { text: "Skipped", tone: "skipped" };

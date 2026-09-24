@@ -1,4 +1,4 @@
-import type { Chip, Occupation } from "@table/schema";
+import type { Chip, Occupation } from "@quorum/schema";
 import { defaultChipPrompt } from "./prompts.js";
 
 const READ = ["Read", "Grep", "Glob"];

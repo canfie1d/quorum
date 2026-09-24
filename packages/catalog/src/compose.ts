@@ -2,7 +2,7 @@ import {
   type Chip,
   type Seat,
   type Weight,
-} from "@table/schema";
+} from "@quorum/schema";
 import { chipById } from "./chips.js";
 
 export type ComposeInput = {

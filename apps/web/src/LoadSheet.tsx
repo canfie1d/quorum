@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { RosterFocus, SeatFocus } from "@table/schema";
+import type { RosterFocus, SeatFocus } from "@quorum/schema";
 import { fetchLoad } from "./api";
 import { TokenIcon } from "./TokenIcon";
 import { formatAgents, formatChance, formatTokens } from "./format";
@@ -57,7 +57,9 @@ export function LoadSheet({ live, closing, onClose, onClosed }: Props) {
   const focus = report ?? live;
   const pileExtra = Math.max(0, focus.worstTokens - focus.expectedTokens);
   const alwaysRest =
-    focus.alwaysBreakdown.cards + focus.alwaysBreakdown.skillChrome + focus.alwaysBreakdown.leadBrief;
+    focus.alwaysBreakdown.cards +
+    focus.alwaysBreakdown.skillChrome +
+    focus.alwaysBreakdown.leadBrief;
   const maxExpected = Math.max(...focus.seats.map((s) => s.expectedTokens), 1);
 
   return (
@@ -78,7 +80,11 @@ export function LoadSheet({ live, closing, onClose, onClosed }: Props) {
         aria-busy={busy}
         onClick={(e) => e.stopPropagation()}
         onAnimationEnd={(e) => {
-          if (e.target !== e.currentTarget || e.animationName !== "load-sheet-out") return;
+          if (
+            e.target !== e.currentTarget ||
+            e.animationName !== "load-sheet-out"
+          )
+            return;
           onClosed();
         }}
       >
@@ -89,7 +95,8 @@ export function LoadSheet({ live, closing, onClose, onClosed }: Props) {
               Table load
             </p>
             <p className="help">
-              Extra tokens a work prompt pays for this table. Always-on skill first, then whoever runs.
+              Extra tokens a work prompt pays for this table. The roster is
+              always on, then whoever runs.
             </p>
           </div>
           <p className="focus-value">
@@ -98,17 +105,37 @@ export function LoadSheet({ live, closing, onClose, onClosed }: Props) {
           </p>
         </div>
         <p className="help load-caption">
-          {busy && !report ? "Counting compiled files and recent work prompts…" : mixCaption(focus)}
+          {busy && !report ?
+            "Counting compiled files and recent work prompts…"
+          : mixCaption(focus)}
         </p>
-        {error ? <p className="help load-error">Unable to check load. {error}</p> : null}
+        {error ?
+          <p className="help load-error">Unable to check load. {error}</p>
+        : null}
 
         <LoadStack
           segments={[
-            { id: "protocol", tokens: focus.alwaysBreakdown.protocol, label: "Protocol" },
-            { id: "skill", tokens: alwaysRest, label: "Roster skill" },
-            { id: "files", tokens: focus.expectedSpawnParts.file, label: "Agent files" },
-            { id: "findings", tokens: focus.expectedSpawnParts.findings, label: "Findings" },
-            { id: "tools", tokens: focus.expectedSpawnParts.tools, label: "Tools" },
+            {
+              id: "protocol",
+              tokens: focus.alwaysBreakdown.protocol,
+              label: "Protocol",
+            },
+            { id: "skill", tokens: alwaysRest, label: "Roster" },
+            {
+              id: "files",
+              tokens: focus.expectedSpawnParts.file,
+              label: "Agent files",
+            },
+            {
+              id: "findings",
+              tokens: focus.expectedSpawnParts.findings,
+              label: "Findings",
+            },
+            {
+              id: "tools",
+              tokens: focus.expectedSpawnParts.tools,
+              label: "Tools",
+            },
             { id: "pile", tokens: pileExtra, label: "Pile-up extra" },
           ]}
           detail
@@ -120,7 +147,7 @@ export function LoadSheet({ live, closing, onClose, onClosed }: Props) {
           </li>
           <li>
             <i data-part="skill" />
-            Roster skill {formatTokens(alwaysRest)}
+            Roster {formatTokens(alwaysRest)}
           </li>
           <li>
             <i data-part="files" />
@@ -134,12 +161,12 @@ export function LoadSheet({ live, closing, onClose, onClosed }: Props) {
             <i data-part="tools" />
             Tools {formatTokens(focus.expectedSpawnParts.tools)}
           </li>
-          {pileExtra > 0 ? (
+          {pileExtra > 0 ?
             <li>
               <i data-part="pile" />
               Pile-up extra {formatTokens(pileExtra)}
             </li>
-          ) : null}
+          : null}
         </ul>
 
         <dl className="load-scenarios">
@@ -147,40 +174,45 @@ export function LoadSheet({ live, closing, onClose, onClosed }: Props) {
             <dt>Typical</dt>
             <dd>{formatTokens(focus.expectedTokens)}</dd>
             <p>
-              {formatAgents(focus.expectedSpawns)} agents run. About {formatAgents(focus.expectedMatches)} seats match; a
-              match sits out when the tokens aren't worth the risk of poor work.
+              {formatAgents(focus.expectedSpawns)} agents run. About{" "}
+              {formatAgents(focus.expectedMatches)} seats match; a match sits
+              out when the tokens aren't worth the risk of poor work.
             </p>
           </div>
           <div>
             <dt>If they pile up</dt>
             <dd>{formatTokens(focus.worstTokens)}</dd>
             <p>
-              All {focus.worstSpawns} can run — every agent file, plus tools and findings — when each one is worth
-              bringing in.
+              All {focus.worstSpawns} can run — every agent file, plus tools and
+              findings — when each one is worth bringing in.
             </p>
           </div>
           <div>
             <dt>Always on</dt>
             <dd>{formatTokens(focus.alwaysTokens)}</dd>
             <p>
-              Locked protocol {formatTokens(focus.alwaysBreakdown.protocol)}, roster cards{" "}
-              {formatTokens(focus.alwaysBreakdown.cards)}
-              {focus.alwaysBreakdown.leadBrief > 0
-                ? `, team lead brief ${formatTokens(focus.alwaysBreakdown.leadBrief)}`
-                : ""}
+              Locked protocol {formatTokens(focus.alwaysBreakdown.protocol)},
+              roster cards {formatTokens(focus.alwaysBreakdown.cards)}
+              {focus.alwaysBreakdown.leadBrief > 0 ?
+                `, instructions ${formatTokens(focus.alwaysBreakdown.leadBrief)}`
+              : ""}
               . Paid even when nobody runs.
             </p>
           </div>
         </dl>
 
-        {focus.seats.length > 0 ? (
-          <section className="load-coworkers" aria-labelledby="load-coworkers-heading">
+        {focus.seats.length > 0 ?
+          <section
+            className="load-coworkers"
+            aria-labelledby="load-coworkers-heading"
+          >
             <p className="eyebrow" id="load-coworkers-heading">
               Coworkers
             </p>
             <p className="help">
-              Extra is the card plus the chance they run times the cost of a run. A run is the agent file,
-              tool turns, and a findings writeback.
+              Extra is the card plus the chance they run times the cost of a
+              run. A run is the agent file, tool turns, and a findings
+              writeback.
             </p>
             <ul className="load-rows">
               {focus.seats.map((seat) => {
@@ -195,10 +227,16 @@ export function LoadSheet({ live, closing, onClose, onClosed }: Props) {
                     >
                       <span className="load-row-name">
                         {seat.name}
-                        {seat.stub ? <em>stub</em> : null}
+                        {seat.stub ?
+                          <em>stub</em>
+                        : null}
                       </span>
                       <span className="load-row-meter" aria-hidden="true">
-                        <i style={{ width: `${Math.max(6, (seat.expectedTokens / maxExpected) * 100)}%` }} />
+                        <i
+                          style={{
+                            width: `${Math.max(6, (seat.expectedTokens / maxExpected) * 100)}%`,
+                          }}
+                        />
                       </span>
                       <span className="load-row-stats">
                         <span title="How often this seat would run">
@@ -209,38 +247,47 @@ export function LoadSheet({ live, closing, onClose, onClosed }: Props) {
                         </span>
                       </span>
                     </button>
-                    {open ? <SeatLoadDetail seat={seat} /> : null}
+                    {open ?
+                      <SeatLoadDetail seat={seat} />
+                    : null}
                   </li>
                 );
               })}
             </ul>
           </section>
-        ) : (
-          <p className="help">No coworkers. The skill still loads the protocol on every work prompt.</p>
-        )}
+        : <p className="help">
+            No coworkers. The skill still loads the protocol on every work
+            prompt.
+          </p>
+        }
 
-        {focus.clusters.length > 0 ? (
-          <section className="load-overlap" aria-labelledby="load-overlap-heading">
+        {focus.clusters.length > 0 ?
+          <section
+            className="load-overlap"
+            aria-labelledby="load-overlap-heading"
+          >
             <p className="eyebrow" id="load-overlap-heading">
               Overlap
             </p>
             <ul>
               {focus.clusters.map((cluster) => (
                 <li key={cluster.seatIds.join("-")}>
-                  {joinNames(cluster.names)} watch similar work — more than one can run; a redundant run sits out when
-                  the tokens aren't worth it.
+                  {joinNames(cluster.names)} watch similar work — more than one
+                  can run; a redundant run sits out when the tokens aren't worth
+                  it.
                 </li>
               ))}
             </ul>
           </section>
-        ) : null}
+        : null}
       </div>
     </div>
   );
 }
 
 function SeatLoadDetail({ seat }: { seat: SeatFocus }) {
-  const tools = seat.tools.length > 0 ? seat.tools.join(", ") : "no tools listed";
+  const tools =
+    seat.tools.length > 0 ? seat.tools.join(", ") : "no tools listed";
   return (
     <div className="load-detail">
       <dl>
@@ -293,8 +340,9 @@ function matchLine(seat: SeatFocus): string {
 }
 
 function mixCaption(focus: RosterFocus): string {
-  const files = focus.measured
-    ? "Counted from compiled skill and agent files."
+  const files =
+    focus.measured ?
+      "Counted from agent files."
     : "Guessed from prompt length and tool lists.";
   switch (focus.mixSource) {
     case "observed":

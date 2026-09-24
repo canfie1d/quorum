@@ -1,4 +1,4 @@
-import type { Occupation, Seat, Weight } from "@table/schema";
+import type { Occupation, Seat, Weight } from "@quorum/schema";
 import { chipById } from "./chips.js";
 import { composeSeat } from "./compose.js";
 
@@ -40,10 +40,11 @@ function team(d: Draft): PreformedTeam {
 export const TEAMS: PreformedTeam[] = [
   team({
     id: "frontend",
-    name: "Frontend table",
+    name: "Frontend team",
     group: "Engineering",
     forRole: "Frontend engineers",
-    description: "You write the UI. These seats catch craft, breakage, and copy you will skip.",
+    description:
+      "You write the UI. These seats catch craft, breakage, and copy you will skip.",
     forJobChips: ["frontend"],
     occupations: ["frontend"],
     primaryFor: "frontend",
@@ -73,10 +74,11 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "backend",
-    name: "Backend table",
+    name: "Backend team",
     group: "Engineering",
     forRole: "Backend and API engineers",
-    description: "You own the service. These seats watch structure, trust boundaries, and breakage.",
+    description:
+      "You own the service. These seats watch structure, trust boundaries, and breakage.",
     forJobChips: ["backend", "api", "dba"],
     occupations: ["engineering"],
     primaryFor: "engineering",
@@ -110,10 +112,11 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "fullstack",
-    name: "Full-stack table",
+    name: "Full-stack team",
     group: "Engineering",
     forRole: "Full-stack engineers",
-    description: "You cut across the stack. Complements cover UI craft, trust, and structure.",
+    description:
+      "You cut across the stack. Complements cover UI craft, trust, and structure.",
     forJobChips: ["fullstack"],
     occupations: ["frontend", "engineering"],
     titleHints: ["full-stack", "fullstack", "full stack"],
@@ -147,10 +150,11 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "mobile",
-    name: "Mobile table",
+    name: "Mobile team",
     group: "Engineering",
     forRole: "Mobile engineers",
-    description: "You ship the client. Complements cover product shape, breakage, and store path.",
+    description:
+      "You ship the client. Complements cover product shape, breakage, and store path.",
     forJobChips: ["mobile", "ios", "android"],
     occupations: ["engineering"],
     titleHints: ["mobile", "ios", "android", "swift", "kotlin"],
@@ -177,13 +181,22 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "platform",
-    name: "Platform table",
+    name: "Platform team",
     group: "Engineering",
     forRole: "Platform, infra, and SRE",
-    description: "You keep it running. Complements cover secrets, 3 a.m. instructions, and blast radius.",
+    description:
+      "You keep it running. Complements cover secrets, 3 a.m. instructions, and blast radius.",
     forJobChips: ["sre", "devops", "infra", "platform", "release"],
     occupations: ["engineering"],
-    titleHints: ["sre", "devops", "infra", "infrastructure", "platform", "reliability", "release"],
+    titleHints: [
+      "sre",
+      "devops",
+      "infra",
+      "infrastructure",
+      "platform",
+      "reliability",
+      "release",
+    ],
     seats: [
       {
         jobChip: "security",
@@ -208,10 +221,11 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "lead",
-    name: "Lead table",
+    name: "Lead team",
     group: "Engineering",
     forRole: "Tech leads and staff engineers",
-    description: "You hold judgment. Complements cover breakage, trust, scope, and what gets written down.",
+    description:
+      "You hold judgment. Complements cover breakage, trust, scope, and what gets written down.",
     forJobChips: ["tech-lead", "staff-engineer", "architect"],
     occupations: ["engineering"],
     titleHints: ["tech lead", "staff", "architect", "engineering manager"],
@@ -239,10 +253,11 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "quality",
-    name: "Quality table",
+    name: "Quality team",
     group: "Quality",
     forRole: "QA and SDET",
-    description: "You try to break it. Complements are the surfaces you test and the copy around failure.",
+    description:
+      "You try to break it. Complements are the surfaces you test and the copy around failure.",
     forJobChips: ["qa", "sdet"],
     occupations: ["frontend", "engineering"],
     titleHints: ["qa", "quality", "sdet", "test engineer"],
@@ -264,14 +279,22 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "product",
-    name: "Product table",
+    name: "Product team",
     group: "Product",
     forRole: "Product managers",
-    description: "You decide scope. Complements shape the surface, the words, and whether it actually works.",
+    description:
+      "You decide scope. Complements shape the surface, the words, and whether it actually works.",
     forJobChips: ["product-manager", "product-ops"],
     occupations: ["other"],
     primaryFor: "other",
-    titleHints: ["product manager", "product lead", "pm", "founder", "ceo", "product ops"],
+    titleHints: [
+      "product manager",
+      "product lead",
+      "pm",
+      "founder",
+      "ceo",
+      "product ops",
+    ],
     seats: [
       {
         jobChip: "product-designer",
@@ -299,10 +322,11 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "growth",
-    name: "Growth table",
+    name: "Growth team",
     group: "Product",
     forRole: "Growth",
-    description: "You move activation and retention. Complements keep experiments honest and the copy specific.",
+    description:
+      "You move activation and retention. Complements keep experiments honest and the copy specific.",
     forJobChips: ["growth"],
     occupations: ["other", "frontend"],
     titleHints: ["growth", "acquisition", "retention"],
@@ -331,10 +355,11 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "design",
-    name: "Design table",
+    name: "Design team",
     group: "Design",
     forRole: "Designers",
-    description: "You shape the surface. Complements ship it, write it, and check whether it holds up.",
+    description:
+      "You shape the surface. Complements ship it, write it, and check whether it holds up.",
     forJobChips: [
       "designer",
       "product-designer",
@@ -370,11 +395,17 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "data",
-    name: "Data table",
+    name: "Data team",
     group: "Data",
     forRole: "Data and analytics",
-    description: "You work the numbers. Complements are the question, the pipeline, and what you should not keep.",
-    forJobChips: ["data-analyst", "data-scientist", "analytics-engineer", "data-engineer"],
+    description:
+      "You work the numbers. Complements are the question, the pipeline, and what you should not keep.",
+    forJobChips: [
+      "data-analyst",
+      "data-scientist",
+      "analytics-engineer",
+      "data-engineer",
+    ],
     occupations: ["other", "engineering"],
     titleHints: ["data", "analyst", "analytics", "scientist"],
     seats: [
@@ -404,10 +435,11 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "ml",
-    name: "ML table",
+    name: "ML team",
     group: "Engineering",
     forRole: "ML engineers",
-    description: "You put models in production. Complements cover data, secrets, and whether anyone should ship this.",
+    description:
+      "You put models in production. Complements cover data, secrets, and whether anyone should ship this.",
     forJobChips: ["ml-engineer"],
     occupations: ["engineering"],
     titleHints: ["ml", "machine learning", "model"],
@@ -438,10 +470,11 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "security",
-    name: "Security table",
+    name: "Security team",
     group: "Security",
     forRole: "Security and privacy",
-    description: "You review trust. Complements are the surface under review, privacy, and counsel you do not pretend to be.",
+    description:
+      "You review trust. Complements are the surface under review, privacy, and counsel you do not pretend to be.",
     forJobChips: ["security", "appsec", "privacy-officer", "compliance"],
     occupations: ["engineering", "other"],
     titleHints: ["security", "appsec", "privacy", "compliance", "ciso"],
@@ -469,13 +502,30 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "writing",
-    name: "Writing table",
+    name: "Writing team",
     group: "Writing",
     forRole: "Writers and docs",
-    description: "You own the words. Complements are the surface they live on and who they are for.",
-    forJobChips: ["writer", "tech-writer", "docs", "marketing", "seo-lead", "community", "content-designer"],
+    description:
+      "You own the words. Complements are the surface they live on and who they are for.",
+    forJobChips: [
+      "writer",
+      "tech-writer",
+      "docs",
+      "marketing",
+      "seo-lead",
+      "community",
+      "content-designer",
+    ],
     occupations: ["frontend", "other"],
-    titleHints: ["writer", "content", "docs", "documentation", "marketing", "seo", "community"],
+    titleHints: [
+      "writer",
+      "content",
+      "docs",
+      "documentation",
+      "marketing",
+      "seo",
+      "community",
+    ],
     seats: [
       {
         jobChip: "product-designer",
@@ -497,10 +547,11 @@ export const TEAMS: PreformedTeam[] = [
   }),
   team({
     id: "support",
-    name: "Support table",
+    name: "Support team",
     group: "Product",
     forRole: "Support and success",
-    description: "You live in the tickets. Complements own the product, the macros, and the bugs.",
+    description:
+      "You live in the tickets. Complements own the product, the macros, and the bugs.",
     forJobChips: ["support", "success"],
     occupations: ["other"],
     titleHints: ["support", "success", "csm", "customer"],
@@ -549,7 +600,10 @@ const TITLE_JOBS: Array<{ re: RegExp; job: string }> = [
   { re: /\b(tech lead|eng(?:ineering)? manager)\b/i, job: "tech-lead" },
   { re: /\bstaff\b/i, job: "staff-engineer" },
   { re: /\barchitect\b/i, job: "architect" },
-  { re: /\b(product manager|product lead|pm|founder|ceo)\b/i, job: "product-manager" },
+  {
+    re: /\b(product manager|product lead|pm|founder|ceo)\b/i,
+    job: "product-manager",
+  },
 ];
 
 function titleHintMatches(title: string, hint: string): boolean {
@@ -570,10 +624,14 @@ export function inferJobChipFromTitle(title: string): string | undefined {
   return undefined;
 }
 
-export function jobsToSkipForManager(title: string, occupation?: Occupation): string[] {
+export function jobsToSkipForManager(
+  title: string,
+  occupation?: Occupation,
+): string[] {
   const inferred = inferJobChipFromTitle(title);
   const extra: string[] = [];
-  if (inferred === "ios" || inferred === "android") extra.push("mobile", inferred);
+  if (inferred === "ios" || inferred === "android")
+    extra.push("mobile", inferred);
   if (inferred === "mobile") extra.push("ios", "android");
   if (inferred === "frontend") extra.push("fullstack");
   if (inferred === "backend") extra.push("api");
@@ -582,7 +640,9 @@ export function jobsToSkipForManager(title: string, occupation?: Occupation): st
   if (!inferred && occupation === "frontend") extra.push("frontend");
   if (!inferred && occupation === "engineering") extra.push("backend");
   if (!inferred && occupation === "other") extra.push("product-manager");
-  return [...new Set([inferred, ...extra].filter((id): id is string => Boolean(id)))];
+  return [
+    ...new Set([inferred, ...extra].filter((id): id is string => Boolean(id))),
+  ];
 }
 
 export type TeamMatch = {
@@ -610,14 +670,17 @@ export function teamsFor(opts: {
     }
     if (opts.occupation && item.occupations.includes(opts.occupation)) {
       score += 2;
-      if (score < 8) why = `Fits ${opts.occupation} work. Complements, not copies, of the team lead.`;
+      if (score < 8)
+        why = `Fits ${opts.occupation} work. Complements, not copies, of the team lead.`;
     }
     if (opts.occupation && item.primaryFor === opts.occupation) {
       score += 3;
     }
     return { team: item, score, why };
   });
-  return scored.sort((a, b) => b.score - a.score || a.team.name.localeCompare(b.team.name));
+  return scored.sort(
+    (a, b) => b.score - a.score || a.team.name.localeCompare(b.team.name),
+  );
 }
 
 export function recommendedTeams(opts: {
@@ -649,7 +712,12 @@ export function composeTeam(
       return { seat, why: draft.why, skipped: true, skipReason: "your-job" };
     }
     if (existing.has(draft.jobChip)) {
-      return { seat, why: draft.why, skipped: true, skipReason: "already-seated" };
+      return {
+        seat,
+        why: draft.why,
+        skipped: true,
+        skipReason: "already-seated",
+      };
     }
     return { seat, why: draft.why, skipped: false };
   });
@@ -657,27 +725,35 @@ export function composeTeam(
 
 export function assertTeamsValid(teams: PreformedTeam[] = TEAMS): void {
   const ids = teams.map((t) => t.id);
-  if (new Set(ids).size !== ids.length) throw new Error("Duplicate preformed team id");
+  if (new Set(ids).size !== ids.length)
+    throw new Error("Duplicate preformed team id");
   for (const item of teams) {
-    if (item.seats.length === 0) throw new Error(`Team ${item.id} has no seats`);
+    if (item.seats.length === 0)
+      throw new Error(`Team ${item.id} has no seats`);
     const jobs = item.seats.map((s) => s.jobChip);
-    if (new Set(jobs).size !== jobs.length) throw new Error(`Team ${item.id} repeats a job chip`);
+    if (new Set(jobs).size !== jobs.length)
+      throw new Error(`Team ${item.id} repeats a job chip`);
     for (const draft of item.seats) {
       const job = chipById(draft.jobChip);
-      if (!job || job.kind !== "job") throw new Error(`Team ${item.id} unknown job ${draft.jobChip}`);
+      if (!job || job.kind !== "job")
+        throw new Error(`Team ${item.id} unknown job ${draft.jobChip}`);
       for (const id of draft.functionChips ?? []) {
         const fn = chipById(id);
-        if (!fn || fn.kind !== "function") throw new Error(`Team ${item.id} unknown function ${id}`);
+        if (!fn || fn.kind !== "function")
+          throw new Error(`Team ${item.id} unknown function ${id}`);
       }
       for (const id of draft.metadataChips ?? []) {
         const meta = chipById(id);
-        if (!meta || meta.kind !== "metadata") throw new Error(`Team ${item.id} unknown metadata ${id}`);
+        if (!meta || meta.kind !== "metadata")
+          throw new Error(`Team ${item.id} unknown metadata ${id}`);
       }
     }
   }
 }
 
-export function groupTeams(teams: PreformedTeam[]): Array<{ group: string; teams: PreformedTeam[] }> {
+export function groupTeams(
+  teams: PreformedTeam[],
+): Array<{ group: string; teams: PreformedTeam[] }> {
   const order: string[] = [];
   const map = new Map<string, PreformedTeam[]>();
   for (const item of teams) {

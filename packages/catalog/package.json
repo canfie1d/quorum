@@ -1,5 +1,5 @@
 {
-  "name": "@table/catalog",
+  "name": "@quorum/catalog",
   "version": "0.1.0",
   "type": "module",
   "exports": {
@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@table/schema": "workspace:*"
+    "@quorum/schema": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.8.2",

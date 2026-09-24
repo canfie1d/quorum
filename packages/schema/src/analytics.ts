@@ -85,7 +85,7 @@ export function computeRunProof(runs: RunEvent[]): ResultsProof {
 export function proofCaption(status: HealthStatus, proof: ResultsProof): string {
   switch (status) {
     case "draft":
-      return "Fill your seat, then hire. Work prompts after that prove whether the protocol fires.";
+      return "Hire coworkers, then use the table. Work prompts after that prove whether the protocol fires.";
     case "unproven":
       if (!proof.enough) {
         if (proof.workPrompts === 0) {

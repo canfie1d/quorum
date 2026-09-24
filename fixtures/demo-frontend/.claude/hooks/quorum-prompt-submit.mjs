@@ -3,31 +3,32 @@ import {
   additionalContext,
   appendEvents,
   callJev,
-  findTableRoot,
+  findQuorumRoot,
+  loadAgentSeats,
   loadHarness,
+  readInstructions,
   readStdin,
   writeJevCache,
   writeJson,
-} from "./table-lib.mjs";
+} from "./quorum-lib.mjs";
 
 const payload = await readStdin();
 const cwd = payload.cwd || process.cwd();
-const root = findTableRoot(cwd);
+const root = findQuorumRoot(cwd);
 if (!root) {
   writeJson({ continue: true });
   process.exit(0);
 }
 const harness = loadHarness(root);
+const seats = loadAgentSeats(root);
 const prompt = payload.prompt || "";
 const sessionId = payload.session_id || payload.sessionId;
 
 let decision = null;
-if (harness.jev && harness.jev.enabled) {
-  try {
-    decision = await callJev(harness, prompt);
-  } catch {
-    decision = null;
-  }
+try {
+  decision = await callJev(harness, prompt, { seats });
+} catch {
+  decision = null;
 }
 
 if (decision) {
@@ -52,7 +53,7 @@ if (decision) {
   ]);
 }
 
-const context = additionalContext(harness, decision);
+const context = additionalContext(harness, decision, seats, readInstructions(root));
 writeJson({
   continue: true,
   hookSpecificOutput: {

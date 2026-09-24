@@ -1,0 +1,62 @@
+{
+  "name": "@quorum/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Quorum desktop app",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "vendor:jev": "node scripts/vendor-jeff.mjs",
+    "bundle": "esbuild src/main.ts --bundle --platform=node --format=esm --outfile=dist/main.js --external:electron",
+    "dev": "pnpm vendor:jev && pnpm --filter @quorum/web build && pnpm bundle && electron .",
+    "dist": "pnpm vendor:jev && pnpm --filter @quorum/web build && pnpm bundle && electron-builder",
+    "test": "pnpm --filter @quorum/cli exec tsx --test ../desktop/src/jev.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "electron": "^37.2.0",
+    "electron-builder": "26.16.1",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.2"
+  },
+  "build": {
+    "appId": "app.quorum.desktop",
+    "productName": "Quorum",
+    "npmRebuild": false,
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/main.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../web/dist",
+        "to": "web"
+      },
+      {
+        "from": "vendor/jeff",
+        "to": "jeff"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "identity": "-",
+      "gatekeeperAssess": false,
+      "target": ["dmg"]
+    },
+    "win": {
+      "target": ["nsis"]
+    },
+    "linux": {
+      "target": ["AppImage"]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

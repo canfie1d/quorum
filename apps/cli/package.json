@@ -1,9 +1,9 @@
 {
-  "name": "@table/cli",
+  "name": "@quorum/cli",
   "version": "0.1.0",
   "type": "module",
   "bin": {
-    "table": "./src/index.ts"
+    "quorum": "./src/index.ts"
   },
   "scripts": {
     "start": "tsx src/index.ts",
@@ -14,9 +14,9 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.14.1",
-    "@table/catalog": "workspace:*",
-    "@table/compiler": "workspace:*",
-    "@table/schema": "workspace:*",
+    "@quorum/catalog": "workspace:*",
+    "@quorum/compiler": "workspace:*",
+    "@quorum/schema": "workspace:*",
     "hono": "^4.7.4",
     "tsx": "^4.19.3"
   },

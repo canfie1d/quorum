@@ -1,23 +1,25 @@
 {
-  "name": "table",
+  "name": "quorum",
   "version": "0.1.0",
   "private": true,
   "description": "Quorum — the editor of record for a Claude Code project harness",
   "type": "module",
   "scripts": {
-    "dev": "pnpm --filter @table/cli dev",
-    "dev:web": "pnpm --filter @table/web dev",
-    "dev:api": "pnpm --filter @table/cli api",
+    "dev": "pnpm --filter @quorum/cli dev",
+    "dev:web": "pnpm --filter @quorum/web dev",
+    "dev:api": "pnpm --filter @quorum/cli api",
     "build": "pnpm -r --if-present build",
+    "dev:desktop": "pnpm --filter @quorum/desktop dev",
+    "dist:desktop": "pnpm --filter @quorum/desktop dist",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
-    "table": "pnpm --filter @table/cli start"
+    "quorum": "pnpm --filter @quorum/cli start"
   },
   "engines": {
     "node": ">=20"
   },
   "packageManager": "pnpm@10.9.0",
   "pnpm": {
-    "onlyBuiltDependencies": ["esbuild"]
+    "onlyBuiltDependencies": ["esbuild", "electron", "app-builder-bin"]
   }
 }

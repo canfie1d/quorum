@@ -68,7 +68,7 @@ export function parseConsultTrailer(text: string): ParsedTrailer | null {
   return { class: promptClass, lines, raw };
 }
 
-export const LOCKED_PROTOCOL_RULES = `TABLE PROTOCOL (locked — not user-editable)
+export const LOCKED_PROTOCOL_RULES = `QUORUM PROTOCOL (locked — not user-editable)
 
 You are the team lead at this table. Answer as the team lead. Teammates are subagents you consult; they do not speak to the user.
 
@@ -89,7 +89,7 @@ You are the team lead at this table. Answer as the team lead. Teammates are suba
 
 5. End every reply with a machine-readable trailer covering every seat from step 2, plus any ghosts. No other text after it.
 
-<!--table:consult
+<!--quorum:consult
 class:work
 seat-id:used
 seat-id:skipped:one-line reason

@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
-import { cors } from "hono/cors";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import {
@@ -15,15 +14,24 @@ import {
   TEAMS,
   teamById,
   type InterviewState,
-} from "@table/catalog";
-import { applyCompile, unlinkSeatAgent } from "@table/compiler";
-import { managerBriefIsFilled, parseHarness, type Harness, type Seat } from "@table/schema";
+} from "@quorum/catalog";
+import { applyCompile, unlinkSeatAgent } from "@quorum/compiler";
+import { parseHarness, type Harness, type Seat } from "@quorum/schema";
 import { grantFileConsent, hasFileConsent, projectConsentKey } from "./file-consent.js";
-import { appendRun, harnessPath, initHarness, readHarness, resolveRepo, writeHarness } from "./fs-store.js";
+import {
+  appendRun,
+  harnessPath,
+  initHarness,
+  readHarness,
+  resolveRepo,
+  writeHarness,
+  writeInstructions,
+} from "./fs-store.js";
 import { rememberTeamLead } from "./team-lead.js";
 import { checkTableLoad } from "./load.js";
 import { runInterviewAgent, type InterviewAgentRun } from "./interview-agent.js";
 import { pickDirectory, type PickDirectoryResult } from "./pick-directory.js";
+import { JevSettingsError, updateJevSettings, viewJevSettings, type JevMode } from "./jev-settings.js";
 import { projectSnapshot } from "./snapshot.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -35,7 +43,38 @@ export type ServerState = {
 export type ServerOptions = {
   pickDirectory?: (defaultPath?: string) => Promise<PickDirectoryResult>;
   runInterviewAgent?: InterviewAgentRun;
+  /** Built canvas directory. Defaults to apps/web/dist next to this package. */
+  staticRoot?: string;
+  /** Desktop starts or stops the bundled jeff when the user switches Jev. */
+  onJevModeChange?: (mode: JevMode) => void | Promise<void>;
 };
+
+function isLoopback(hostname: string): boolean {
+  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]";
+}
+
+/**
+ * /api/* writes agent prompts and hooks that Claude Code runs, so it only answers
+ * the canvas itself. Browsers send Origin on cross-origin requests; a missing one
+ * means a same-origin GET or a non-browser client.
+ */
+function fromLocalPage(origin: string | undefined): boolean {
+  if (!origin) return true;
+  try {
+    return isLoopback(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** A loopback Host guards against DNS rebinding, where evil.example resolves to 127.0.0.1. */
+function toLocalHost(host: string | undefined, url: string): boolean {
+  try {
+    return isLoopback(new URL(host ? `http://${host}` : url).hostname);
+  } catch {
+    return false;
+  }
+}
 
 function fileConsentDenied(root: string): { needsFileConsent: true; root: string } | null {
   if (hasFileConsent(root)) return null;
@@ -54,11 +93,37 @@ export function createApp(state: ServerState, options: ServerOptions = {}) {
   const askInterview = options.runInterviewAgent ?? runInterviewAgent;
   let pendingPick: Promise<PickDirectoryResult> | null = null;
   const app = new Hono();
-  app.use("/api/*", cors());
+  app.use("/api/*", async (c, next) => {
+    if (!fromLocalPage(c.req.header("origin")) || !toLocalHost(c.req.header("host"), c.req.url)) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    await next();
+  });
 
   app.get("/api/healthz", (c) => c.json({ ok: true }));
 
+  app.get("/api/jev", (c) => {
+    return c.json(viewJevSettings());
+  });
+
+  app.put("/api/jev", async (c) => {
+    const body = (await c.req.json<{ mode?: string; apiKey?: string | null }>().catch(() => ({}))) as {
+      mode?: string;
+      apiKey?: string | null;
+    };
+    if (body.mode !== "local" && body.mode !== "hosted") return c.json({ error: "mode must be local or hosted" }, 400);
+    try {
+      const saved = updateJevSettings({ mode: body.mode, apiKey: body.apiKey });
+      await options.onJevModeChange?.(saved.mode);
+      return c.json(viewJevSettings(saved));
+    } catch (err) {
+      if (err instanceof JevSettingsError) return c.json({ error: err.message }, 400);
+      throw err;
+    }
+  });
+
   app.get("/api/project", (c) => {
+    if (!state.root) return c.json({ error: "No project open" }, 404);
     try {
       return c.json(projectSnapshot(state.root));
     } catch (err) {
@@ -119,9 +184,6 @@ export function createApp(state: ServerState, options: ServerOptions = {}) {
     const denied = fileConsentDenied(root);
     if (denied) return c.json(denied, 409);
     state.root = root;
-    if (!fs.existsSync(path.join(state.root, ".table", "harness.json"))) {
-      initHarness(state.root);
-    }
     return c.json(projectSnapshot(state.root));
   });
 
@@ -148,6 +210,14 @@ export function createApp(state: ServerState, options: ServerOptions = {}) {
     return c.json(projectSnapshot(state.root));
   });
 
+  app.put("/api/instructions", async (c) => {
+    const denied = fileConsentDenied(state.root);
+    if (denied) return c.json(denied, 409);
+    const body = await c.req.json<{ text?: string }>();
+    writeInstructions(state.root, typeof body.text === "string" ? body.text : "");
+    return c.json(projectSnapshot(state.root));
+  });
+
   app.post("/api/compile", async (c) => {
     const denied = fileConsentDenied(state.root);
     if (denied) return c.json(denied, 409);
@@ -171,9 +241,6 @@ export function createApp(state: ServerState, options: ServerOptions = {}) {
     }>();
     if (!body.jobChip) return c.json({ error: "jobChip required" }, 400);
     const harness = readHarness(state.root);
-    if (!managerBriefIsFilled(harness.manager)) {
-      return c.json({ error: "Fill your seat before adding coworkers." }, 400);
-    }
     const seat = composeSeat({
       id: body.id?.trim() || `seat-${crypto.randomUUID().slice(0, 8)}`,
       name: body.name,
@@ -211,9 +278,6 @@ export function createApp(state: ServerState, options: ServerOptions = {}) {
     const drafts = body.seats ?? [];
     if (drafts.length === 0) return c.json({ error: "seats required" }, 400);
     const harness = readHarness(state.root);
-    if (!managerBriefIsFilled(harness.manager)) {
-      return c.json({ error: "Fill your seat before adding coworkers." }, 400);
-    }
     const skip = new Set(jobsToSkipForManager(harness.manager.title, harness.project.occupation));
     const existing = new Set(harness.seats.map((s) => s.jobChip));
     const hired: Seat[] = [];
@@ -290,9 +354,6 @@ export function createApp(state: ServerState, options: ServerOptions = {}) {
     const team = teamById(body.teamId.trim());
     if (!team) return c.json({ error: `Unknown team "${body.teamId}"` }, 404);
     const harness = readHarness(state.root);
-    if (!managerBriefIsFilled(harness.manager)) {
-      return c.json({ error: "Fill your seat before adding coworkers." }, 400);
-    }
     const skip = [
       ...jobsToSkipForManager(harness.manager.title, harness.project.occupation),
       ...(body.skipJobChips ?? []),
@@ -357,8 +418,8 @@ export function createApp(state: ServerState, options: ServerOptions = {}) {
     return c.json(projectSnapshot(state.root));
   });
 
-  const webDist = path.resolve(here, "../../web/dist");
-  if (fs.existsSync(webDist)) {
+  const webDist = path.resolve(options.staticRoot ?? path.join(here, "../../web/dist"));
+  if (fs.existsSync(path.join(webDist, "index.html"))) {
     app.use("/*", serveStatic({ root: webDist }));
     app.get("*", async (c) => {
       const index = fs.readFileSync(path.join(webDist, "index.html"), "utf8");
@@ -369,9 +430,35 @@ export function createApp(state: ServerState, options: ServerOptions = {}) {
   return app;
 }
 
-export async function startServer(opts: { root: string; port: number }) {
+export type StartServerOptions = {
+  root: string;
+  port: number;
+  staticRoot?: string;
+  pickDirectory?: ServerOptions["pickDirectory"];
+  onJevModeChange?: ServerOptions["onJevModeChange"];
+};
+
+export function startServer(opts: StartServerOptions): Promise<{ port: number; root: string; close: () => void }> {
   const state: ServerState = { root: opts.root };
-  const app = createApp(state);
-  serve({ fetch: app.fetch, port: opts.port });
-  return { port: opts.port, root: opts.root };
+  const app = createApp(state, {
+    staticRoot: opts.staticRoot,
+    pickDirectory: opts.pickDirectory,
+    onJevModeChange: opts.onJevModeChange,
+  });
+  return new Promise((resolve, reject) => {
+    const server = serve(
+      { fetch: app.fetch, hostname: "127.0.0.1", port: opts.port },
+      (info) => {
+        server.off("error", reject);
+        resolve({
+          port: info.port,
+          root: state.root,
+          close: () => {
+            server.close();
+          },
+        });
+      },
+    );
+    server.once("error", reject);
+  });
 }

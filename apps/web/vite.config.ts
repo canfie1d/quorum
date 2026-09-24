@@ -17,8 +17,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@table/schema": path.resolve(here, "../../packages/schema/src/index.ts"),
-      "@table/catalog": path.resolve(here, "../../packages/catalog/src/index.ts"),
+      "@quorum/schema": path.resolve(here, "../../packages/schema/src/index.ts"),
+      "@quorum/catalog": path.resolve(here, "../../packages/catalog/src/index.ts"),
     },
   },
 });

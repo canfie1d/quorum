@@ -1,4 +1,4 @@
-import { distinctManagerTitle, type Manager, type Occupation, type Seat, type Weight } from "@table/schema";
+import { distinctManagerTitle, type Manager, type Occupation, type Seat, type Weight } from "@quorum/schema";
 import { chipById } from "./chips.js";
 import { seatPrompt } from "./compose.js";
 

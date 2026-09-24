@@ -7,6 +7,6 @@ const leadDir = path.join(os.tmpdir(), `table-lead-vitest-${process.pid}`);
 export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
-    env: { TABLE_LEAD_DIR: leadDir },
+    env: { QUORUM_LEAD_DIR: leadDir },
   },
 });

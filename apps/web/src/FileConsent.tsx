@@ -4,7 +4,11 @@ type FileConsentDialogProps = {
   onCancel: () => void;
 };
 
-export function FileConsentDialog({ root, onCreate, onCancel }: FileConsentDialogProps) {
+export function FileConsentDialog({
+  root,
+  onCreate,
+  onCancel,
+}: FileConsentDialogProps) {
   const folder = root.split("/").filter(Boolean).pop() ?? root;
   return (
     <div className="overlay consent-overlay" role="presentation">
@@ -19,8 +23,8 @@ export function FileConsentDialog({ root, onCreate, onCancel }: FileConsentDialo
           Create files in {folder}?
         </h2>
         <p className="help">
-          Quorum adds a harness, Claude instructions, agents, a skill, and hooks to this folder. Each
-          folder is asked once.
+          Quorum adds Claude instructions, agents, and hooks to this folder.
+          Each folder is asked once.
         </p>
         <p className="consent-path">{root}</p>
         <div className="row-actions">

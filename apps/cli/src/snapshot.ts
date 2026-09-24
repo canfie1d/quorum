@@ -1,15 +1,20 @@
-import { CATALOG_CHIPS, TOOL_REQUIRED_CHIP_IDS } from "@table/catalog";
-import { applyCompile, importAgentsIntoHarness, protocolFilesPresent } from "@table/compiler";
-import { computeHealth, computeResults, computeSessionLighting } from "@table/schema";
+import fs from "node:fs";
+import { CATALOG_CHIPS, TOOL_REQUIRED_CHIP_IDS } from "@quorum/catalog";
+import { applyCompile, importAgentsIntoHarness, protocolFilesPresent } from "@quorum/compiler";
+import { computeHealth, computeResults, computeSessionLighting } from "@quorum/schema";
 import { hasFileConsent } from "./file-consent.js";
-import { readHarness, readRuns, writeHarness } from "./fs-store.js";
-import { installRememberedTeamLead } from "./team-lead.js";
+import { harnessPath, readHarness, readInstructions, readRuns, writeHarness } from "./fs-store.js";
 
 export function projectSnapshot(root: string) {
   const fileConsent = hasFileConsent(root);
-  const leadApplied = fileConsent ? installRememberedTeamLead(root) : false;
-  const harness = fileConsent ? syncAgents(root) : readHarness(root);
-  if (leadApplied) applyCompile(root, readHarness(root));
+  const exists = fs.existsSync(harnessPath(root));
+  let harness = readHarness(root);
+  if (fileConsent && exists) {
+    harness = syncAgents(root);
+  } else if (fileConsent) {
+    harness = importAgentsIntoHarness(root, harness).harness;
+  }
+  const instructions = readInstructions(root);
   const runs = readRuns(root);
   const protocolFiles = protocolFilesPresent(root);
   const health = computeHealth(harness, {
@@ -28,6 +33,7 @@ export function projectSnapshot(root: string) {
     protocolFiles,
     catalog: CATALOG_CHIPS,
     fileConsent,
+    instructions,
   };
 }
 
@@ -35,6 +41,7 @@ function syncAgents(root: string) {
   const current = readHarness(root);
   const pulled = importAgentsIntoHarness(root, current);
   if (pulled.added.length === 0 && pulled.updated.length === 0) return current;
+  if (!fs.existsSync(harnessPath(root))) return pulled.harness;
   writeHarness(root, pulled.harness);
   if (pulled.added.length > 0) {
     applyCompile(root, pulled.harness);

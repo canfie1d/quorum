@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import os from "node:os";
-import { INTERVIEW_AGENT_SCHEMA, type InterviewAgentReply } from "@table/catalog";
+import { INTERVIEW_AGENT_SCHEMA, type InterviewAgentReply } from "@quorum/catalog";
 
 export type InterviewAgentRun = (input: { system: string; user: string }) => Promise<InterviewAgentReply>;
 

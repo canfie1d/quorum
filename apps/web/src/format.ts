@@ -1,6 +1,4 @@
-import type { CoverageSlice, HealthStatus, ResultsProof } from "@table/schema";
-
-export const MANAGER_ID = "manager";
+import type { CoverageSlice, HealthStatus, ResultsProof } from "@quorum/schema";
 
 export function healthLabel(status: HealthStatus): string {
   switch (status) {
@@ -21,20 +19,28 @@ export function healthLabel(status: HealthStatus): string {
   }
 }
 
-export function healthProofLabel(status: HealthStatus, proof: ResultsProof): string | null {
+export function healthProofLabel(
+  status: HealthStatus,
+  proof: ResultsProof,
+): string | null {
   if (status !== "unproven") return null;
   return `${proof.workPrompts}/${proof.needed}`;
 }
 
 export function coverageCaption(slice: CoverageSlice, enough: boolean): string {
   if (slice.applicable === 0) {
-    return enough ? "No matching work in the last 7 days." : "No matching work yet.";
+    return enough ?
+        "No matching work in the last 7 days."
+      : "No matching work yet.";
   }
   const line = `${slice.considered} of ${slice.applicable} considered`;
   return enough ? line : `${line} — unproven`;
 }
 
-export function reminderCaption(rate: { reminders: number; opportunities: number }, enough: boolean): string {
+export function reminderCaption(
+  rate: { reminders: number; opportunities: number },
+  enough: boolean,
+): string {
   if (rate.opportunities === 0) {
     return enough ? "No skips in the last 7 days." : "No skips yet";
   }
@@ -49,11 +55,6 @@ export function trailerCaption(proof: ResultsProof): string {
 
 export type Point = { x: number; y: number };
 
-/** YOU sits at the left short end — the head of the table. */
-export function managerSeatPosition(halfW: number): Point {
-  return { x: -halfW, y: 0 };
-}
-
 /** Space chairs along one long edge, inset from the short ends. */
 function alongLongSide(count: number, y: number, halfW: number): Point[] {
   if (count <= 0) return [];
@@ -66,15 +67,19 @@ function alongLongSide(count: number, y: number, halfW: number): Point[] {
   }));
 }
 
-/**
- * Seat chairs on the long sides only. YOU keeps the left head;
- * the right short end stays clear.
- */
-export function rectSeatPositions(count: number, halfW: number, halfH: number): Point[] {
+/** Seat chairs on the long sides only. Both short ends stay clear. */
+export function rectSeatPositions(
+  count: number,
+  halfW: number,
+  halfH: number,
+): Point[] {
   if (count <= 0) return [];
   const topCount = Math.ceil(count / 2);
   const bottomCount = Math.floor(count / 2);
-  return [...alongLongSide(topCount, -halfH, halfW), ...alongLongSide(bottomCount, halfH, halfW)];
+  return [
+    ...alongLongSide(topCount, -halfH, halfW),
+    ...alongLongSide(bottomCount, halfH, halfW),
+  ];
 }
 
 export function initials(name: string): string {

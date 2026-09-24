@@ -7,10 +7,11 @@ import {
   serializeRunEvent,
   type Harness,
   type RunEvent,
-} from "@table/schema";
+} from "@quorum/schema";
 
-export const HARNESS_REL = ".table/harness.json";
-export const RUNS_REL = ".table/runs.jsonl";
+export const HARNESS_REL = ".quorum/harness.json";
+export const RUNS_REL = ".quorum/runs.jsonl";
+export const INSTRUCTIONS_REL = ".quorum/instructions.md";
 
 export function resolveRepo(input?: string): string {
   return path.resolve(input || process.cwd());
@@ -26,10 +27,25 @@ export function runsPath(root: string): string {
 
 export function readHarness(root: string): Harness {
   const file = harnessPath(root);
-  if (!fs.existsSync(file)) {
-    throw new Error(`No Quorum harness at ${file}. Run table init.`);
-  }
+  if (!fs.existsSync(file)) return emptyHarness();
   return parseHarness(JSON.parse(fs.readFileSync(file, "utf8")));
+}
+
+export function readInstructions(root: string): string {
+  const file = path.join(root, INSTRUCTIONS_REL);
+  if (!fs.existsSync(file)) return "";
+  return fs.readFileSync(file, "utf8").replace(/\s+$/, "");
+}
+
+export function writeInstructions(root: string, text: string): void {
+  const file = path.join(root, INSTRUCTIONS_REL);
+  const body = text.replace(/\s+$/, "");
+  if (!body) {
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+    return;
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${body}\n`);
 }
 
 export function writeHarness(root: string, harness: Harness): void {

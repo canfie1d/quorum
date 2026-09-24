@@ -1,5 +1,5 @@
-import { hireShift, type Seat, type SeatFocus } from "@table/schema";
-import { seatPrompt } from "@table/catalog";
+import { hireShift, type Seat, type SeatFocus } from "@quorum/schema";
+import { seatPrompt } from "@quorum/catalog";
 import { formatChance, formatTokens } from "./format";
 
 function promptMap(seats: Seat[]): Record<string, string> {

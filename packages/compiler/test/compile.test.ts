@@ -3,9 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseHarness } from "@table/schema";
-import { composeSeat } from "@table/catalog";
-import { applyCompile, compileHarness, importAgentsIntoHarness, mergeClaudeMd, renderClaudeMdBlock } from "../src/index.js";
+import { parseHarness } from "@quorum/schema";
+import { composeSeat } from "@quorum/catalog";
+import {
+  applyCompile,
+  compileHarness,
+  importAgentsIntoHarness,
+  mergeClaudeMd,
+  renderClaudeMdBlock,
+} from "../src/index.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const samplePath = path.resolve(here, "../../../fixtures/sample/harness.json");
@@ -16,35 +22,37 @@ function sampleHarness() {
 }
 
 describe("compiler", () => {
-  it("emits CLAUDE.md Table block, agents, skill, and locked hooks", () => {
+  it("emits a CLAUDE.md pointer, agents, and locked hooks", () => {
     const harness = sampleHarness();
     const files = compileHarness(harness);
     const paths = files.map((f) => f.path);
     expect(paths).toContain("CLAUDE.md");
     expect(paths).toContain(".claude/agents/a11y.md");
     expect(paths).toContain(".claude/agents/qa.md");
-    expect(paths).toContain(".claude/skills/table-roster/SKILL.md");
-    expect(paths).toContain(".claude/hooks/table-prompt-submit.mjs");
-    expect(paths).toContain(".claude/hooks/table-stop.mjs");
+    expect(paths).not.toContain(".claude/skills/quorum-roster/SKILL.md");
+    expect(paths).toContain(".claude/hooks/quorum-prompt-submit.mjs");
+    expect(paths).toContain(".claude/hooks/quorum-stop.mjs");
     expect(paths).toContain(".claude/settings.json");
 
     const claude = files.find((f) => f.path === "CLAUDE.md")!.contents;
-    expect(claude).toContain("BEGIN TABLE GENERATED");
-    expect(claude).toContain("Product lead");
+    expect(claude).toContain("BEGIN QUORUM GENERATED");
+    expect(claude).toContain(".claude/agents/");
     expect(claude).toContain("Do not copy the protocol");
+    expect(claude).not.toContain("### Roster");
     expect(claude).not.toMatch(/Cap roster spawns at 3/);
 
-    const skill = files.find((f) => f.path === ".claude/skills/table-roster/SKILL.md")!.contents;
-    expect(skill).toContain("TABLE PROTOCOL (locked");
-    expect(skill).toContain("<!--table:consult");
-
-    const a11y = files.find((f) => f.path === ".claude/agents/a11y.md")!.contents;
+    const a11y = files.find(
+      (f) => f.path === ".claude/agents/a11y.md",
+    )!.contents;
     expect(a11y).toContain("gold-path");
     expect(a11y).toContain("stronglyConsider");
 
-    const submit = files.find((f) => f.path === ".claude/hooks/table-prompt-submit.mjs")!.contents;
+    const submit = files.find(
+      (f) => f.path === ".claude/hooks/quorum-prompt-submit.mjs",
+    )!.contents;
     expect(submit).toContain("UserPromptSubmit");
-    expect(submit).not.toContain("@table/");
+    expect(submit).toContain("loadAgentSeats");
+    expect(submit).not.toContain("@quorum/");
   });
 
   it("matches golden files for the sample harness", () => {
@@ -54,10 +62,9 @@ describe("compiler", () => {
       "CLAUDE.md",
       ".claude/agents/a11y.md",
       ".claude/agents/qa.md",
-      ".claude/skills/table-roster/SKILL.md",
       ".claude/settings.json",
-      ".claude/hooks/table-lib.mjs",
-      ".table/README.md",
+      ".claude/hooks/quorum-lib.mjs",
+      ".quorum/README.md",
     ];
     for (const rel of interesting) {
       const got = files.find((f) => f.path === rel)?.contents;
@@ -74,18 +81,16 @@ describe("compiler", () => {
     const merged = mergeClaudeMd(existing, block);
     expect(merged).toContain("# Hello");
     expect(merged).toContain("User notes stay.");
-    expect(merged).toContain("BEGIN TABLE GENERATED");
+    expect(merged).toContain("BEGIN QUORUM GENERATED");
     const twice = mergeClaudeMd(merged, block);
-    expect(twice.split("BEGIN TABLE GENERATED").length).toBe(2);
+    expect(twice.split("BEGIN QUORUM GENERATED").length).toBe(2);
   });
 
-  it("does not name a second title when the manager is team lead", () => {
-    const harness = sampleHarness();
-    harness.manager.title = "Team lead";
-    const block = renderClaudeMdBlock(harness);
-    expect(block).toContain("You are the **team lead** of this project.");
-    expect(block).not.toMatch(/Your title at the table/);
-    expect(block).not.toMatch(/\*\*Title:\*\* Team lead/);
+  it("points CLAUDE.md at the agents folder", () => {
+    const block = renderClaudeMdBlock(sampleHarness());
+    expect(block).toContain(".claude/agents/");
+    expect(block).not.toContain("### Roster");
+    expect(block).not.toContain("Team lead brief");
   });
 
   it("writes files into a repo and keeps forked prompts", () => {
@@ -98,11 +103,23 @@ describe("compiler", () => {
       promptBody: "Custom writer brief. Do not invent slogans.",
     });
     harness.seats.push(forked);
-    applyCompile(dir, harness);
-    expect(fs.existsSync(path.join(dir, ".table", "harness.json"))).toBe(true);
-    expect(fs.readFileSync(path.join(dir, ".claude/agents/writer-1.md"), "utf8")).toContain(
-      "Custom writer brief",
+    fs.mkdirSync(path.join(dir, ".claude", "skills", "quorum-roster"), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(dir, ".claude", "skills", "quorum-roster", "SKILL.md"),
+      "stale cards\n",
     );
+    applyCompile(dir, harness);
+    expect(fs.existsSync(path.join(dir, ".quorum", "harness.json"))).toBe(false);
+    expect(
+      fs.existsSync(
+        path.join(dir, ".claude", "skills", "quorum-roster", "SKILL.md"),
+      ),
+    ).toBe(false);
+    expect(
+      fs.readFileSync(path.join(dir, ".claude/agents/writer-1.md"), "utf8"),
+    ).toContain("Custom writer brief");
     fs.rmSync(dir, { recursive: true, force: true });
   });
 

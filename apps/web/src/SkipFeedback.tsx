@@ -1,4 +1,4 @@
-import type { ResultsReport } from "@table/schema";
+import type { ResultsReport } from "@quorum/schema";
 
 type Props = {
   pending: ResultsReport["pendingSkipFeedback"];

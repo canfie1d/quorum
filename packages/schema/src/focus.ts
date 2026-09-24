@@ -11,20 +11,6 @@ export const CONSIDER_MATCH_PRIOR = 0.28;
 export const STRONGLY_MATCH_PRIOR = 0.48;
 export const OVERLAP_JACCARD = 0.2;
 
-const SKILL_CHROME = `---
-name: table-roster
-description: Always-on Quorum roster for this repo. Load on every conversation. Contains teammate cards and the locked consider/skip protocol. The team lead answers; teammates are subagents.
----
-
-# Quorum roster
-
-This skill is generated from \`.table/harness.json\`. Do not edit it by hand.
-
-## Team lead
-
-## Locked protocol
-`;
-
 const STOP = new Set([
   "when",
   "the",
@@ -157,7 +143,6 @@ export type HireShift = {
 };
 
 export type CompiledLoad = {
-  skill: string;
   agents: Record<string, string>;
 };
 
@@ -346,28 +331,12 @@ function normalizeSeat(input: Pick<Seat, "id" | "name"> & Partial<Seat>): LoadSe
   };
 }
 
-function alwaysBreakdownFor(args: {
-  cards: number;
-  managerBrief?: string;
-  compiledSkill?: string;
-}): AlwaysBreakdown {
-  const protocol = protocolTokens();
-  const skillChrome = estimateTokens(SKILL_CHROME);
-  const leadBrief = args.managerBrief?.trim() ? estimateTokens(args.managerBrief) : 0;
-  const guessed: AlwaysBreakdown = { protocol, skillChrome, leadBrief, cards: args.cards };
-  if (!args.compiledSkill) return guessed;
-  return scaleBreakdown(guessed, estimateTokens(args.compiledSkill));
-}
-
-function scaleBreakdown(parts: AlwaysBreakdown, total: number): AlwaysBreakdown {
-  const sum = sumAlways(parts);
-  if (sum <= 0) return parts;
-  const k = total / sum;
+function alwaysBreakdownFor(args: { cards: number; managerBrief?: string }): AlwaysBreakdown {
   return {
-    protocol: parts.protocol * k,
-    skillChrome: parts.skillChrome * k,
-    leadBrief: parts.leadBrief * k,
-    cards: parts.cards * k,
+    protocol: protocolTokens(),
+    skillChrome: 0,
+    leadBrief: args.managerBrief?.trim() ? estimateTokens(args.managerBrief) : 0,
+    cards: args.cards,
   };
 }
 
@@ -448,9 +417,8 @@ export function rosterFocus(args: {
   const alwaysBreakdown = alwaysBreakdownFor({
     cards: cardTokens,
     managerBrief: args.managerBrief,
-    compiledSkill: args.compiled?.skill,
   });
-  const alwaysTokens = args.compiled?.skill ? estimateTokens(args.compiled.skill) : sumAlways(alwaysBreakdown);
+  const alwaysTokens = sumAlways(alwaysBreakdown);
 
   let expectedSpawnParts: TokenParts = { file: 0, findings: 0, tools: 0 };
   for (const seat of rows) {
@@ -489,7 +457,7 @@ export function rosterFocus(args: {
     clusters: overlapClusters(seats, specialties, crowd),
     mixSource: mixSourceOf(rows),
     workSampleCount: excerpts.length,
-    measured: Boolean(args.compiled?.skill),
+    measured: Object.values(args.compiled?.agents ?? {}).some((text) => text.trim().length > 0),
     seats: rows,
   };
 }

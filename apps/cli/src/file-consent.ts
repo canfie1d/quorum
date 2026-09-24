@@ -6,7 +6,7 @@ const FILE_NAME = "file-consent.json";
 
 /** Where folder approvals live. Override in tests so a developer machine is never read. */
 export function fileConsentDirectory(): string {
-  const override = process.env.TABLE_CONSENT_DIR?.trim();
+  const override = process.env.QUORUM_CONSENT_DIR?.trim();
   if (override) return path.resolve(override);
   return teamLeadDirectory();
 }

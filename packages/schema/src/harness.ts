@@ -64,14 +64,13 @@ export const PermissionsSchema = z.object({
 export type Permissions = z.infer<typeof PermissionsSchema>;
 
 /**
- * Optional roster decider. Off by default so v1 "no auth, local folder" keeps working
- * without a cloud key. When enabled, the compiled hooks POST a System One server —
- * open-source jeff/OpenJev on localhost:8000 by default, or TypeSafe if
- * TYPESAFE_API_KEY is set. `endpoint` and `model` pin the target; JEV_ENDPOINT /
- * TYPESAFE_BASE_URL / JEV_MODEL override at runtime. Floors set how sure the
- * model must be that a seat matches before it can spawn. There is no numeric
- * spawn cap: Jev then decides whether that seat's token cost is worth the risk
- * of poor work if they sit the prompt out.
+ * Roster decider. The compiled hooks always ask a System One server —
+ * open-source jeff on localhost:8000 by default, or TypeSafe if
+ * TYPESAFE_API_KEY is set. `enabled` is ignored. `endpoint` and `model` pin
+ * the target; JEV_ENDPOINT / TYPESAFE_BASE_URL / JEV_MODEL override at runtime.
+ * Floors set how sure the model must be that a seat matches before it can spawn.
+ * There is no numeric spawn cap: Jev then decides whether that seat's token
+ * cost is worth the risk of poor work if they sit the prompt out.
  */
 export const JevConfigSchema = z.object({
   enabled: z.boolean().default(false),
@@ -219,7 +218,7 @@ export function harnessHasChip(harness: Harness, chipId: string): boolean {
   return harness.seats.some((s) => seatChipIds(s).includes(chipId));
 }
 
-export const TABLE_BLOCK_BEGIN = "<!-- BEGIN TABLE GENERATED — do not edit by hand. Source: .table/harness.json -->";
-export const TABLE_BLOCK_END = "<!-- END TABLE GENERATED -->";
-export const TABLE_CONSULT_BEGIN = "<!--table:consult";
+export const TABLE_BLOCK_BEGIN = "<!-- BEGIN QUORUM GENERATED — do not edit by hand. Source: .claude/agents/ -->";
+export const TABLE_BLOCK_END = "<!-- END QUORUM GENERATED -->";
+export const TABLE_CONSULT_BEGIN = "<!--quorum:consult";
 export const TABLE_CONSULT_END = "-->";

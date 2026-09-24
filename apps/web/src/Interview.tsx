@@ -5,7 +5,7 @@ import {
   startInterview,
   type InterviewResult,
   type InterviewSubject,
-} from "@table/catalog";
+} from "@quorum/catalog";
 import { continueInterview } from "./api";
 
 type Props = {

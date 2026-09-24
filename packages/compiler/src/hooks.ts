@@ -1,20 +1,24 @@
-import { LOCKED_PROTOCOL_RULES } from "@table/schema";
+import { LOCKED_PROTOCOL_RULES } from "@quorum/schema";
 
-/** Self-contained hook scripts written into the user's repo. No @table/* imports. */
+/** Self-contained hook scripts written into the user's repo. No @quorum/* imports. */
 
 const LOCKED_PROTOCOL_JS = JSON.stringify(LOCKED_PROTOCOL_RULES);
 
 export const TABLE_LIB_MJS = `#!/usr/bin/env node
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
-export const CONSULT_BEGIN = "<!--table:consult";
+export const CONSULT_BEGIN = "<!--quorum:consult";
 export const CONSULT_END = "-->";
 
-export function findTableRoot(start) {
+export function findQuorumRoot(start) {
   let dir = path.resolve(start || process.cwd());
   for (let i = 0; i < 20; i++) {
-    if (fs.existsSync(path.join(dir, ".table", "harness.json"))) return dir;
+    if (
+      fs.existsSync(path.join(dir, ".claude", "hooks", "quorum-lib.mjs")) ||
+      fs.existsSync(path.join(dir, ".quorum", "harness.json"))
+    ) return dir;
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
@@ -23,8 +27,13 @@ export function findTableRoot(start) {
 }
 
 export function loadHarness(root) {
-  const file = path.join(root, ".table", "harness.json");
-  return JSON.parse(fs.readFileSync(file, "utf8"));
+  const file = path.join(root, ".quorum", "harness.json");
+  if (!fs.existsSync(file)) return {};
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return {};
+  }
 }
 
 export function readStdin() {
@@ -181,7 +190,7 @@ export function isProtocolMiss(args) {
 const DEFAULT_CLOUD_JEV_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 const DEFAULT_LOCAL_JEV_ENDPOINT = "http://127.0.0.1:8000/v1/systemone";
 const DEFAULT_JEV_MODEL = "jev-latest";
-const JEV_CACHE_REL = [".table", "last-jev.json"];
+const JEV_CACHE_REL = [".quorum", "last-jev.json"];
 
 export function joinSystemOneUrl(base) {
   const trimmed = String(base || "").trim().replace(/\\/$/, "");
@@ -189,13 +198,41 @@ export function joinSystemOneUrl(base) {
   return /\\/v1\\/systemone$/i.test(trimmed) ? trimmed : trimmed + "/v1/systemone";
 }
 
-export function resolveJevEndpoint(harness) {
+/** Per-user Jev choice saved by the Quorum app. Mirrors apps/cli/src/jev-settings.ts. */
+export function readJevSettings() {
+  const override = String(process.env.QUORUM_LEAD_DIR || "").trim();
+  const dir = override ? path.resolve(override) : path.join(os.homedir(), ".quorum");
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(dir, "jev.json"), "utf8"));
+    const apiKey = typeof parsed.apiKey === "string" && parsed.apiKey.trim() ? parsed.apiKey.trim() : undefined;
+    return { mode: parsed.mode === "hosted" ? "hosted" : "local", apiKey };
+  } catch {
+    return {};
+  }
+}
+
+export function resolveJevEndpoint(harness, settings) {
+  const saved = settings || {};
   if (process.env.JEV_ENDPOINT) return joinSystemOneUrl(process.env.JEV_ENDPOINT);
   if (process.env.TYPESAFE_BASE_URL) return joinSystemOneUrl(process.env.TYPESAFE_BASE_URL);
   const fromHarness = harness && harness.jev && harness.jev.endpoint;
   if (fromHarness) return joinSystemOneUrl(fromHarness);
+  if (saved.mode === "hosted") return DEFAULT_CLOUD_JEV_ENDPOINT;
+  if (saved.mode === "local") return DEFAULT_LOCAL_JEV_ENDPOINT;
   if (process.env.TYPESAFE_API_KEY) return DEFAULT_CLOUD_JEV_ENDPOINT;
   return DEFAULT_LOCAL_JEV_ENDPOINT;
+}
+
+/**
+ * Env keys go wherever the env points. The saved key only goes to TypeSafe:
+ * harness.json is committed, so a repo could otherwise point jev.endpoint at a
+ * server that collects the user's key.
+ */
+export function resolveJevKey(endpoint, settings) {
+  const envKey = process.env.TYPESAFE_API_KEY || process.env.JEV_API_KEY;
+  if (envKey) return envKey;
+  const saved = settings || {};
+  return saved.apiKey && jevRequiresKey(endpoint) ? saved.apiKey : undefined;
 }
 
 export function resolveJevModel(harness) {
@@ -245,10 +282,11 @@ export function readJevCache(root) {
  */
 export async function callJev(harness, prompt, opts) {
   const options = opts || {};
-  const apiKey = process.env.TYPESAFE_API_KEY || process.env.JEV_API_KEY;
-  const endpoint = resolveJevEndpoint(harness);
+  const settings = options.settings || readJevSettings();
+  const endpoint = resolveJevEndpoint(harness, settings);
+  const apiKey = resolveJevKey(endpoint, settings);
   const model = resolveJevModel(harness);
-  const seats = harness.seats || [];
+  const seats = options.seats || harness.seats || [];
   if (!String(prompt || "").trim()) return null;
   if (jevRequiresKey(endpoint) && !apiKey) return null;
   const questions = {
@@ -397,14 +435,14 @@ export function parseTrailer(text) {
 
 export function appendEvents(root, events) {
   if (!events.length) return;
-  const file = path.join(root, ".table", "runs.jsonl");
+  const file = path.join(root, ".quorum", "runs.jsonl");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const body = events.map((e) => JSON.stringify(e)).join("\\n") + "\\n";
   fs.appendFileSync(file, body);
 }
 
 export function readRuns(root) {
-  const file = path.join(root, ".table", "runs.jsonl");
+  const file = path.join(root, ".quorum", "runs.jsonl");
   if (!fs.existsSync(file)) return [];
   return fs
     .readFileSync(file, "utf8")
@@ -421,56 +459,111 @@ export function readRuns(root) {
     .filter(Boolean);
 }
 
-export function rosterCards(harness) {
-  const seats = harness.seats || [];
-  if (!seats.length) return "No roster seats. The team lead works alone.";
+export function loadAgentSeats(root) {
+  const dir = path.join(root, ".claude", "agents");
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith(".md"))
+    .sort()
+    .map((name) => parseAgentSeat(name, fs.readFileSync(path.join(dir, name), "utf8")));
+}
+
+function parseAgentSeat(filename, text) {
+  const id = filename.replace(/\\.md$/i, "") || "seat";
+  const fm = String(text || "").match(/^---\\r?\\n([\\s\\S]*?)\\r?\\n---\\r?\\n?([\\s\\S]*)$/);
+  const front = fm ? fm[1] : "";
+  const body = (fm ? fm[2] : String(text || "")).trim();
+  const description = frontMatterValue(front, "description");
+  const whenLine = body.match(/(?:^|\\n)When to consider:\\s*([\\s\\S]*?)\\s*(?=\\nWeight:|\\nTools:|$)/);
+  const weightLine = body.match(/\\nWeight:\\s*(\\S+)/);
+  const toolsLine = body.match(/\\nTools:\\s*(.+)$/m);
+  const fromDesc = description.match(/^(.+?) coworker\\.\\s*([\\s\\S]*)$/i);
+  const name = ((fromDesc && fromDesc[1]) || "").trim() || titleFromSlug(id);
+  let whenToConsider = whenLine ? whenLine[1].trim() : "";
+  let weight = weightLine ? weightLine[1].replace(/\\.$/, "") : "";
+  if (!whenToConsider && fromDesc) {
+    const rest = fromDesc[2] || "";
+    if (!weight) {
+      const found = rest.match(/Weight:\\s*(\\S+)/);
+      weight = found ? found[1].replace(/\\.$/, "") : "";
+    }
+    whenToConsider = rest.replace(/\\s*Weight:\\s*\\S+\\.?\\s*$/, "").trim();
+  }
+  if (weight !== "stronglyConsider") weight = "consider";
+  const toolsRaw = toolsLine ? toolsLine[1] : frontMatterValue(front, "tools");
+  const tools = String(toolsRaw || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part && part !== "none listed");
+  return {
+    id,
+    name,
+    weight,
+    whenToConsider: whenToConsider || description || "When this coworker's expertise is relevant.",
+    tools,
+  };
+}
+
+function frontMatterValue(front, key) {
+  for (const line of String(front || "").split(/\\r?\\n/)) {
+    const idx = line.indexOf(":");
+    if (idx === -1) continue;
+    if (line.slice(0, idx).trim() !== key) continue;
+    return unquoteYaml(line.slice(idx + 1).trim());
+  }
+  return "";
+}
+
+function unquoteYaml(value) {
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    return value.slice(1, -1).replace(/\\\\"/g, '"');
+  }
+  return value;
+}
+
+function titleFromSlug(slug) {
+  return String(slug)
+    .split(/[-_\\s]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+export function rosterCards(seats) {
+  const list = seats || [];
+  if (!list.length) return "No roster seats.";
   const fmt = (s) =>
     "- " + s.name + " (" + s.id + ", " + s.weight + "): " + s.whenToConsider + " | tools: " + (s.tools || []).join(", ");
-  return seats.map(fmt).join("\\n");
+  return list.map(fmt).join("\\n");
 }
 
-export function distinctManagerTitle(title) {
-  const t = String(title || "").trim();
-  if (!t) return "";
-  if (t.toLowerCase() === "team lead") return "";
-  return t;
-}
-
-export function managerBlock(harness) {
-  const m = harness.manager || {};
-  const prompt = m.prompt && String(m.prompt).trim();
-  const extra = distinctManagerTitle(m.title);
-  if (prompt) {
-    const title = extra ? "Title: " + extra : "";
-    return [title, prompt].filter(Boolean).join("\\n\\n");
+export function readInstructions(root) {
+  try {
+    return fs.readFileSync(path.join(root, ".quorum", "instructions.md"), "utf8").trim();
+  } catch {
+    return "";
   }
-  const b = m.brief || {};
-  const lines = [
-    extra ? "Title: " + extra : "",
-    b.done ? "Done looks like: " + b.done : "",
-    b.decideVsDelegate ? "Decide vs delegate: " + b.decideVsDelegate : "",
-    b.conflictPolicy ? "Conflict policy: " + b.conflictPolicy : "",
-    b.voice ? "Voice: " + b.voice : "",
-  ].filter(Boolean);
-  if ((b.nonNegotiables || []).length) {
-    lines.push("Non-negotiables (routing weight, not extra seats):");
-    for (const n of b.nonNegotiables) lines.push("- " + n);
-  }
-  return lines.join("\\n");
 }
 
 export const LOCKED_PROTOCOL = ${LOCKED_PROTOCOL_JS};
 
-export function additionalContext(harness, decision) {
+export function additionalContext(harness, decision, seats, instructions) {
   const parts = [
-    "[Quorum — injected on every prompt. Protocol is locked. Only the team lead brief is user-editable.]",
+    "[Quorum — injected on every prompt. Protocol is locked. Instructions, when present, are added here.]",
     "",
-    "## Team lead brief",
-    managerBlock(harness),
-    "",
-    "## Roster cards",
-    rosterCards(harness),
   ];
+  const text = String(instructions || "").trim();
+  if (text) {
+    parts.push("## Instructions");
+    parts.push(text);
+    parts.push("");
+  }
+  parts.push("## Roster cards");
+  parts.push(rosterCards(seats));
   const jevBlock = renderJevBlock(decision);
   if (jevBlock) {
     parts.push("");
@@ -513,18 +606,18 @@ export function messageText(entry) {
   return "";
 }
 
-export function detectReminders(harness, previous, prompt, runId, ts, sessionId) {
+export function detectReminders(seats, previous, prompt, runId, ts, sessionId) {
   const lower = String(prompt || "").toLowerCase();
   const events = [];
   const seen = new Set();
   for (const ev of previous) {
     if (ev.type !== "consult" || ev.outcome !== "skipped") continue;
     if (seen.has(ev.seatId)) continue;
-    const seat = (harness.seats || []).find((s) => s.id === ev.seatId);
+    const seat = (seats || []).find((s) => s.id === ev.seatId);
     if (!seat) continue;
-    const needles = [seat.name, seat.id, seat.jobChip, ...(seat.functionChips || [])].map((s) =>
-      String(s).toLowerCase(),
-    );
+    const needles = [seat.name, seat.id, seat.jobChip, ...(seat.functionChips || [])]
+      .filter(Boolean)
+      .map((s) => String(s).toLowerCase());
     if (needles.some((n) => n.length > 1 && lower.includes(n))) {
       seen.add(ev.seatId);
       events.push({
@@ -546,31 +639,32 @@ import {
   additionalContext,
   appendEvents,
   callJev,
-  findTableRoot,
+  findQuorumRoot,
+  loadAgentSeats,
   loadHarness,
+  readInstructions,
   readStdin,
   writeJevCache,
   writeJson,
-} from "./table-lib.mjs";
+} from "./quorum-lib.mjs";
 
 const payload = await readStdin();
 const cwd = payload.cwd || process.cwd();
-const root = findTableRoot(cwd);
+const root = findQuorumRoot(cwd);
 if (!root) {
   writeJson({ continue: true });
   process.exit(0);
 }
 const harness = loadHarness(root);
+const seats = loadAgentSeats(root);
 const prompt = payload.prompt || "";
 const sessionId = payload.session_id || payload.sessionId;
 
 let decision = null;
-if (harness.jev && harness.jev.enabled) {
-  try {
-    decision = await callJev(harness, prompt);
-  } catch {
-    decision = null;
-  }
+try {
+  decision = await callJev(harness, prompt, { seats });
+} catch {
+  decision = null;
 }
 
 if (decision) {
@@ -595,7 +689,7 @@ if (decision) {
   ]);
 }
 
-const context = additionalContext(harness, decision);
+const context = additionalContext(harness, decision, seats, readInstructions(root));
 writeJson({
   continue: true,
   hookSpecificOutput: {
@@ -611,24 +705,24 @@ import {
   appendEvents,
   detectReminders,
   excerpt,
-  findTableRoot,
+  findQuorumRoot,
   heuristicClass,
   isProtocolMiss,
   lastUserAndAssistant,
-  loadHarness,
+  loadAgentSeats,
   mergeDecisionWithTrailer,
   parseTrailer,
   readJevCache,
   readRuns,
   readStdin,
-} from "./table-lib.mjs";
+} from "./quorum-lib.mjs";
 
 const payload = await readStdin();
 const cwd = payload.cwd || process.cwd();
-const root = findTableRoot(cwd);
+const root = findQuorumRoot(cwd);
 if (!root) process.exit(0);
 
-const harness = loadHarness(root);
+const seats = loadAgentSeats(root);
 const ts = new Date().toISOString();
 const sessionId = payload.session_id || payload.sessionId;
 const runId = payload.transcript_path
@@ -726,7 +820,7 @@ if (parsed) {
 }
 
 const previous = readRuns(root);
-events.push(...detectReminders(harness, previous, user, runId, ts, sessionId));
+events.push(...detectReminders(seats, previous, user, runId, ts, sessionId));
 appendEvents(root, events);
 process.exit(0);
 `;
@@ -734,14 +828,15 @@ process.exit(0);
 export function renderSettingsJson(existing: string | null): string {
   const parsed = existing ? safeJson(existing) : {};
   const hooks = isObject(parsed.hooks) ? parsed.hooks : {};
-  const promptSubmit = Array.isArray(hooks.UserPromptSubmit) ? hooks.UserPromptSubmit : [];
+  const promptSubmit =
+    Array.isArray(hooks.UserPromptSubmit) ? hooks.UserPromptSubmit : [];
   const stop = Array.isArray(hooks.Stop) ? hooks.Stop : [];
   const next = {
     ...parsed,
     hooks: {
       ...hooks,
-      UserPromptSubmit: upsertHook(promptSubmit, "table-prompt-submit.mjs"),
-      Stop: upsertHook(stop, "table-stop.mjs"),
+      UserPromptSubmit: upsertHook(promptSubmit, "quorum-prompt-submit.mjs"),
+      Stop: upsertHook(stop, "quorum-stop.mjs"),
     },
   };
   return `${JSON.stringify(next, null, 2)}\n`;
@@ -762,7 +857,9 @@ function isObject(v: unknown): v is Record<string, unknown> {
 
 function upsertHook(entries: unknown[], script: string): unknown[] {
   const command = `node .claude/hooks/${script}`;
-  const already = entries.some((entry) => JSON.stringify(entry).includes(script));
+  const already = entries.some((entry) =>
+    JSON.stringify(entry).includes(script),
+  );
   if (already) return entries;
   return [
     ...entries,

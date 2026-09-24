@@ -1,5 +1,5 @@
 import { useMemo, useState, type KeyboardEvent } from "react";
-import type { Chip, Occupation, Seat } from "@table/schema";
+import type { Chip, Occupation, Seat } from "@quorum/schema";
 import {
   chipById,
   composeSeat,
@@ -9,7 +9,7 @@ import {
   recommendedTeams,
   type ComposedTeamSeat,
   type PreformedTeam,
-} from "@table/catalog";
+} from "@quorum/catalog";
 import { HireOdds } from "./RosterFocus";
 import { SheetClose } from "./SheetClose";
 
@@ -91,7 +91,7 @@ export function AddCoworker({
     >
       <div className="sheet seating">
         <SheetClose onClose={onClose} />
-        {canSeatTeam ? (
+        {canSeatTeam ?
           <div
             className="seat-tabs"
             role="tablist"
@@ -122,8 +122,8 @@ export function AddCoworker({
               </button>
             ))}
           </div>
-        ) : null}
-        {activeMode === "coworker" ? (
+        : null}
+        {activeMode === "coworker" ?
           <div
             className="seat-panel"
             role={canSeatTeam ? "tabpanel" : undefined}
@@ -139,8 +139,13 @@ export function AddCoworker({
               onHire={onHire}
             />
           </div>
-        ) : activeMode === "team" ? (
-          <div className="seat-panel" role="tabpanel" id="seat-panel-team" aria-labelledby="seat-tab-team">
+        : activeMode === "team" ?
+          <div
+            className="seat-panel"
+            role="tabpanel"
+            id="seat-panel-team"
+            aria-labelledby="seat-tab-team"
+          >
             <TeamPicker
               title={title}
               occupation={occupation}
@@ -149,9 +154,7 @@ export function AddCoworker({
               onHireTeam={onHireTeam}
             />
           </div>
-        ) : (
-          exhaustiveSeatMode(activeMode)
-        )}
+        : exhaustiveSeatMode(activeMode)}
       </div>
     </div>
   );
@@ -178,19 +181,25 @@ function TeamPicker({
   const visible = ranked.filter(
     (m) =>
       !q ||
-      `${m.team.name} ${m.team.forRole} ${m.team.description} ${m.team.group}`.toLowerCase().includes(q),
+      `${m.team.name} ${m.team.forRole} ${m.team.description} ${m.team.group}`
+        .toLowerCase()
+        .includes(q),
   );
   const featured = visible.filter((m) => m.score >= 5);
   const rest = visible.filter((m) => m.score < 5);
-  const selected = visible.find((m) => m.team.id === selectedId) ?? featured[0] ?? rest[0];
+  const selected =
+    visible.find((m) => m.team.id === selectedId) ?? featured[0] ?? rest[0];
 
   return (
     <>
       <div className="sheet-body">
         <p className="eyebrow">Supporting table</p>
-        <h2 style={{ fontFamily: "var(--serif)", marginTop: 0 }}>Seat a team</h2>
+        <h2 style={{ fontFamily: "var(--serif)", marginTop: 0 }}>
+          Seat a team
+        </h2>
         <p className="help">
-          Preformed seats that complement your job. They are not copies of you. You still answer.
+          Preformed seats that complement the work. They are not copies of each
+          other.
         </p>
         <input
           className="search"
@@ -198,17 +207,17 @@ function TeamPicker({
           placeholder="Search supporting tables"
           onChange={(e) => setQuery(e.target.value)}
         />
-        {featured.length > 0 ? (
+        {featured.length > 0 ?
           <TeamList
-            heading="For your seat"
+            heading="Suggested"
             matches={featured}
             selectedId={selected?.team.id ?? null}
             skipJobChips={skipJobChips}
             existingJobChips={existingJobChips}
             onSelect={setSelectedId}
           />
-        ) : null}
-        {rest.length > 0 ? (
+        : null}
+        {rest.length > 0 ?
           <TeamList
             heading={featured.length > 0 ? "Other tables" : "Supporting tables"}
             matches={rest}
@@ -217,9 +226,9 @@ function TeamPicker({
             existingJobChips={existingJobChips}
             onSelect={setSelectedId}
           />
-        ) : null}
+        : null}
       </div>
-      {selected ? (
+      {selected ?
         <TeamFooter
           team={selected.team}
           skipJobChips={skipJobChips}
@@ -227,7 +236,7 @@ function TeamPicker({
           currentSeats={currentSeats}
           onHireTeam={onHireTeam}
         />
-      ) : null}
+      : null}
     </>
   );
 }
@@ -252,7 +261,10 @@ function TeamList({
       <p className="eyebrow">{heading}</p>
       <div className="team-grid">
         {matches.map((m) => {
-          const composed = composeTeam(m.team, { skipJobChips, existingJobChips });
+          const composed = composeTeam(m.team, {
+            skipJobChips,
+            existingJobChips,
+          });
           const hired = composed.filter((row) => !row.skipped);
           return (
             <button
@@ -265,7 +277,8 @@ function TeamList({
               <span className="help">For {m.team.forRole.toLowerCase()}</span>
               <span className="help">{m.team.description}</span>
               <span className="team-seats">
-                {hired.map((row) => row.seat.name).join(" · ") || "Already seated"}
+                {hired.map((row) => row.seat.name).join(" · ") ||
+                  "Already seated"}
               </span>
             </button>
           );
@@ -298,12 +311,17 @@ function TeamFooter({
         {composed.map((row) => (
           <li key={row.seat.id} className={row.skipped ? "skipped" : ""}>
             <strong>{row.seat.name}</strong>
-            <span className="help">{row.skipped ? skipLabel(row.skipReason) : row.why}</span>
+            <span className="help">
+              {row.skipped ? skipLabel(row.skipReason) : row.why}
+            </span>
             <span className="help">{functionLabels(row.seat)}</span>
           </li>
         ))}
       </ul>
-      <HireOdds current={currentSeats} incoming={hired.map((row) => row.seat)} />
+      <HireOdds
+        current={currentSeats}
+        incoming={hired.map((row) => row.seat)}
+      />
       <div className="row-actions">
         <button
           type="button"
@@ -314,9 +332,11 @@ function TeamFooter({
           Seat this team
         </button>
       </div>
-      {skipped.length > 0 && hired.length > 0 ? (
-        <p className="help">Seats that match you or are already seated stay off the table.</p>
-      ) : null}
+      {skipped.length > 0 && hired.length > 0 ?
+        <p className="help">
+          Seats that match you or are already seated stay off the table.
+        </p>
+      : null}
     </div>
   );
 }
@@ -337,7 +357,9 @@ function skipLabel(reason: ComposedTeamSeat["skipReason"]): string {
 }
 
 function functionLabels(seat: Seat): string {
-  const names = seat.functionChips.map((id) => chipById(id)?.name).filter(Boolean);
+  const names = seat.functionChips
+    .map((id) => chipById(id)?.name)
+    .filter(Boolean);
   return names.length ? names.join(" · ") : "";
 }
 
@@ -393,23 +415,28 @@ function CoworkerPicker({
     <>
       <div className="sheet-body">
         <p className="eyebrow">Catalog</p>
-        <h2 style={{ fontFamily: "var(--serif)", marginTop: 0 }}>Seat a coworker</h2>
-        <p className="help">Pick one seat. They are not a copy of you. You still answer.</p>
+        <h2 style={{ fontFamily: "var(--serif)", marginTop: 0 }}>
+          Seat a coworker
+        </h2>
+        <p className="help">Pick one seat.</p>
         <input
           className="search"
           value={query}
           placeholder="Search jobs"
           onChange={(e) => setQuery(e.target.value)}
         />
-        {jobs.length === 0 ? (
+        {jobs.length === 0 ?
           <p className="help">
             No jobs match “{query.trim()}”.{" "}
-            <button type="button" className="text-btn" onClick={() => setQuery("")}>
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => setQuery("")}
+            >
               Clear search
             </button>
           </p>
-        ) : (
-          <ChipKindSection
+        : <ChipKindSection
             title="Jobs"
             chips={jobs}
             selectedId={selectedId}
@@ -417,15 +444,17 @@ function CoworkerPicker({
             disabledReason={blockedReason}
             onSelect={select}
           />
-        )}
+        }
       </div>
-      {preview ? (
+      {preview ?
         <div className="preview sheet-footer">
           <p className="eyebrow">Preview · {preview.name}</p>
           <ul className="team-preview">
             <li>
               <strong>{preview.name}</strong>
-              <span className="help">{chipById(preview.jobChip)?.description}</span>
+              <span className="help">
+                {chipById(preview.jobChip)?.description}
+              </span>
             </li>
           </ul>
           <HireOdds current={currentSeats} incoming={[preview]} />
@@ -446,13 +475,15 @@ function CoworkerPicker({
             </button>
           </div>
         </div>
-      ) : null}
+      : null}
     </>
   );
 }
 
 function matches(chip: Chip, q: string): boolean {
-  return `${chip.name} ${chip.description} ${chip.id} ${chip.group}`.toLowerCase().includes(q);
+  return `${chip.name} ${chip.description} ${chip.id} ${chip.group}`
+    .toLowerCase()
+    .includes(q);
 }
 
 function ChipKindSection({

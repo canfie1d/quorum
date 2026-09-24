@@ -67,8 +67,8 @@ async function runPicker(
       "Add-Type -AssemblyName System.Windows.Forms",
       "$dialog = New-Object System.Windows.Forms.FolderBrowserDialog",
       `$dialog.Description = '${PROMPT}'`,
-      "if ($env:TABLE_PICK_DEFAULT -and (Test-Path -LiteralPath $env:TABLE_PICK_DEFAULT)) {",
-      "  $dialog.SelectedPath = $env:TABLE_PICK_DEFAULT",
+      "if ($env:QUORUM_PICK_DEFAULT -and (Test-Path -LiteralPath $env:QUORUM_PICK_DEFAULT)) {",
+      "  $dialog.SelectedPath = $env:QUORUM_PICK_DEFAULT",
       "}",
       "if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {",
       "  Write-Output $dialog.SelectedPath",
@@ -76,7 +76,7 @@ async function runPicker(
     ].join("; ");
     const { stdout } = await run("powershell.exe", ["-NoProfile", "-STA", "-Command", script], {
       ...process.env,
-      TABLE_PICK_DEFAULT: defaultPath ?? "",
+      QUORUM_PICK_DEFAULT: defaultPath ?? "",
     });
     return asResult(stdout);
   }

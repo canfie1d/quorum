@@ -1,30 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { benchSeats, managerBriefIsFilled, managerPersonaText, rosterFocus, tableSeats, type Harness, type Seat } from "@table/schema";
+import { benchSeats, rosterFocus, tableSeats, type Harness, type Seat } from "@quorum/schema";
 import {
   CATALOG_CHIPS,
-  managerVisiblePrompt,
   seatPrompt,
   seatVisiblePrompt,
   type InterviewResult,
-} from "@table/catalog";
+} from "@quorum/catalog";
 import {
   addSeats,
   addTeam,
   applyManager,
+  fetchJevSettings,
   fetchProject,
   FileConsentRequired,
   grantFileConsent,
+  NoProjectOpen,
   openRepo,
   pickProjectDirectory,
   removeSeat,
   saveHarness,
+  saveInstructions,
   sendSkipFeedback,
+  type JevSettings,
   type ProjectSnapshot,
 } from "./api";
 import { AddCoworker } from "./AddCoworker";
 import { FileConsentDialog } from "./FileConsent";
-import { healthLabel, healthProofLabel, MANAGER_ID } from "./format";
+import { healthLabel, healthProofLabel } from "./format";
 import { ResultsPanel, SetupTodos } from "./Inspector";
+import { JevSettingsDialog } from "./JevSettings";
 import { LoadSheet } from "./LoadSheet";
 import { RoundTable } from "./RoundTable";
 import { SeatModal, type SeatModalTarget } from "./SeatModal";
@@ -32,7 +36,6 @@ import { SkipFeedback } from "./SkipFeedback";
 import { rememberSplashDismissed, Splash, splashWasDismissed } from "./Splash";
 import { withViewTransition, seatViewTransitionName } from "./viewTransition";
 
-type Selection = typeof MANAGER_ID | string | null;
 type OpenSeat = "manager" | string | null;
 
 export function App() {
@@ -40,21 +43,35 @@ export function App() {
   const [booting, setBooting] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [path, setPath] = useState("");
-  const [selection, setSelection] = useState<Selection>(MANAGER_ID);
+  const [selection, setSelection] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [hiring, setHiring] = useState(false);
   const [openSeat, setOpenSeat] = useState<OpenSeat>(null);
   const [loadOpen, setLoadOpen] = useState(false);
   const [loadClosing, setLoadClosing] = useState(false);
   const [draft, setDraft] = useState<Harness | null>(null);
+  const [instructions, setInstructions] = useState("");
+  const instructionsRoot = useRef<string | null>(null);
   const [fileAsk, setFileAsk] = useState<{ root: string } | null>(null);
   const [splashOpen, setSplashOpen] = useState(() => !splashWasDismissed());
+  const [jev, setJev] = useState<JevSettings | null>(null);
+  const [jevOpen, setJevOpen] = useState(false);
   const splashReturnFocus = useRef<HTMLElement | null>(null);
   const draftRef = useRef<Harness | null>(null);
   const snapRef = useRef<ProjectSnapshot | null>(null);
   const fileAskResolve = useRef<((ok: boolean) => void) | null>(null);
   draftRef.current = draft;
   snapRef.current = snap;
+  if ((snap?.root ?? null) !== instructionsRoot.current) {
+    instructionsRoot.current = snap?.root ?? null;
+    setInstructions(snap?.instructions ?? "");
+  }
+
+  useEffect(() => {
+    fetchJevSettings()
+      .then(setJev)
+      .catch(() => setJev(null));
+  }, []);
 
   function requestFileConsent(root: string): Promise<boolean> {
     fileAskResolve.current?.(false);
@@ -125,6 +142,7 @@ export function App() {
           JSON.stringify(currentDraft) !== JSON.stringify(currentSnap?.harness);
         if (initial || !dirty) setDraft(s.harness);
       } catch (err: unknown) {
+        if (err instanceof NoProjectOpen) return;
         if (initial && !cancelled && err instanceof FileConsentRequired) {
           setPath(err.root);
           setBooting(false);
@@ -211,11 +229,11 @@ export function App() {
     function onPointerDown(e: PointerEvent) {
       const target = e.target;
       if (!(target instanceof Element)) return;
-      const card = document.querySelector(".seat.expanded, .manager.expanded");
+      const card = document.querySelector(".seat.expanded");
       if (card?.contains(target)) return;
       // Another seat's click handler switches the open card. Closing on
       // pointerdown would flush the DOM first and swallow that click.
-      if (target.closest(".seat-hit, .seat.empty")) return;
+      if (target.closest(".seat-hit, .seat.empty, .table-page, .table-weight")) return;
       withViewTransition(() => setExpandedId(null), "collapse");
     }
     document.addEventListener("pointerdown", onPointerDown);
@@ -228,14 +246,13 @@ export function App() {
   const focus = useMemo(() => {
     if (!harness) return null;
     const prompts = Object.fromEntries(harness.seats.map((s) => [s.id, seatPrompt(s)]));
-    const managerBrief = harness.manager.prompt?.trim() || managerPersonaText(harness.manager);
     return rosterFocus({
       seats: harness.seats,
       prompts,
       stats: snap?.results.seats,
-      managerBrief,
+      managerBrief: instructions,
     });
-  }, [harness, snap?.results.seats]);
+  }, [harness, instructions, snap?.results.seats]);
   const seatSpawnP = useMemo(() => {
     if (!focus) return {};
     return Object.fromEntries(focus.seats.map((s) => [s.seatId, s.spawnP]));
@@ -283,7 +300,7 @@ export function App() {
         {showConnect ? (
           <div className="connect" inert={splashOpen || undefined}>
             <p className="eyebrow">Quorum</p>
-            <h1>Fill your seat. Then seat the table.</h1>
+            <h1>Seat the table.</h1>
             <p className="help">
               v1 is local — pick a Claude Code project folder. No auth. The picture is how you manage the
               teammates.
@@ -329,13 +346,13 @@ export function App() {
 
   const catalog = snap.catalog.length ? snap.catalog : CATALOG_CHIPS;
   const table: Harness = harness;
-  const ownSeatFilled = managerBriefIsFilled(table.manager);
   const modalTarget = modalTargetFor(openSeat, table);
   const proofCount = healthProofLabel(snap.health.status, snap.results.proof);
 
-  const openManager = () => {
+  const openInstructions = () => {
     withViewTransition(() => {
-      setSelection(MANAGER_ID);
+      setSelection(null);
+      setExpandedId(null);
       setOpenSeat("manager");
     }, "expand");
   };
@@ -351,16 +368,6 @@ export function App() {
     collapseCard();
   };
 
-  const toggleManager = () => {
-    withViewTransition(
-      () => {
-        setSelection(MANAGER_ID);
-        setExpandedId((current) => (current === MANAGER_ID ? null : MANAGER_ID));
-      },
-      expandedId === MANAGER_ID ? "collapse" : "expand",
-    );
-  };
-
   const toggleCoworker = (id: string) => {
     withViewTransition(
       () => {
@@ -371,22 +378,14 @@ export function App() {
     );
   };
 
-  const requestHire = async () => {
-    if (!managerBriefIsFilled(table.manager)) {
-      openManager();
-      return;
-    }
-    if (!managerBriefIsFilled(snap.harness.manager)) {
-      const saved = await persist(table);
-      if (!saved) return;
-    }
+  const requestHire = () => {
     setHiring(true);
   };
 
   const setModalPrompt = (next: string) => {
     if (!modalTarget) return;
-    if (modalTarget.kind === "manager") {
-      setDraft({ ...table, manager: { ...table.manager, prompt: next } });
+    if (modalTarget.kind === "instructions") {
+      setInstructions(next);
       return;
     }
     setDraft({
@@ -404,16 +403,12 @@ export function App() {
     });
   };
 
-  const setModalManager = (manager: typeof table.manager) => {
-    setDraft({ ...table, manager });
-  };
-
   const dropSeat = async (id: string) => {
     const s = await writeProject(snap.root, () => removeSeat(id));
     if (!s) return;
     setSnap(s);
     setDraft(s.harness);
-    setSelection(MANAGER_ID);
+    setSelection(null);
     setExpandedId(null);
     setOpenSeat(null);
   };
@@ -435,7 +430,7 @@ export function App() {
       if (!s) return;
       setSnap(s);
       setDraft(s.harness);
-      setSelection(MANAGER_ID);
+      setSelection(null);
       return;
     }
     if (!modalTarget || modalTarget.kind !== "seat") return;
@@ -467,6 +462,11 @@ export function App() {
           <button type="button" className="text-btn" onClick={openSplash}>
             How this works
           </button>
+          {jev ? (
+            <button type="button" className="text-btn" onClick={() => setJevOpen(true)}>
+              Jev: {jev.mode === "hosted" ? "Hosted" : "Local"}
+            </button>
+          ) : null}
           <span
             className="health-pin"
             data-status={snap.health.status}
@@ -491,7 +491,6 @@ export function App() {
             </div>
           ) : null}
           <RoundTable
-            title={table.manager.title}
             root={snap.root}
             seated={seated}
             benched={benched}
@@ -503,14 +502,13 @@ export function App() {
             skippedSeatIds={snap.lighting.skippedSeatIds}
             seatJevMeta={snap.lighting.seatJevMeta ?? {}}
             seatSpawnP={seatSpawnP}
-            managerPromptBlurb={blurb(managerVisiblePrompt(table.manager))}
-            ownSeatFilled={ownSeatFilled}
-            onSelectManager={toggleManager}
+            instructionsFilled={instructions.trim().length > 0}
+            instructionsOpen={openSeat === "manager"}
+            onOpenInstructions={openInstructions}
             onSelectSeat={toggleCoworker}
-            onOpenManagerPrompt={openManager}
             onOpenPrompt={openCoworker}
             onCloseCard={collapseCard}
-            onSelectEmptySeat={() => void requestHire()}
+            onSelectEmptySeat={requestHire}
             onOpenRoot={connect}
             onOpenLoad={openLoad}
             loadOpen={loadOpen}
@@ -530,7 +528,7 @@ export function App() {
           })
         }
       />
-      {hiring && ownSeatFilled ? (
+      {hiring ? (
         <AddCoworker
           catalog={catalog}
           title={table.manager.title}
@@ -567,18 +565,38 @@ export function App() {
         <SeatModal
           key={openSeat ?? "seat"}
           target={modalTarget}
-          prompt={modalPrompt(modalTarget)}
+          prompt={modalPrompt(modalTarget, instructions)}
           transitionName={openSeat ? seatViewTransitionName(openSeat) : undefined}
           onChangePrompt={setModalPrompt}
           onChangeSeat={setModalSeat}
-          onChangeManager={setModalManager}
-          onSave={() => persist(table).then((saved) => {
-            if (saved) collapseCard();
-          })}
+          onSave={() => {
+            if (modalTarget.kind === "instructions") {
+              return writeProject(snap.root, () => saveInstructions(instructions)).then((saved) => {
+                if (!saved) return;
+                setSnap(saved);
+                setDraft(saved.harness);
+                setInstructions(saved.instructions ?? "");
+                collapseCard();
+              });
+            }
+            return persist(table).then((saved) => {
+              if (saved) collapseCard();
+            });
+          }}
           onClose={closeDetails}
           onRemove={modalTarget.kind === "seat" ? () => void dropSeat(modalTarget.seat.id) : undefined}
           onInterviewComplete={(result) => void applyInterview(result)}
           focusSeat={modalTarget.kind === "seat" ? seatFocus[modalTarget.seat.id] : undefined}
+        />
+      ) : null}
+      {jevOpen && jev ? (
+        <JevSettingsDialog
+          current={jev}
+          onSaved={(next) => {
+            setJev(next);
+            setJevOpen(false);
+          }}
+          onClose={() => setJevOpen(false)}
         />
       ) : null}
       {fileAsk ? (
@@ -595,16 +613,16 @@ export function App() {
 }
 
 function modalTargetFor(openSeat: OpenSeat, harness: Harness): SeatModalTarget | null {
-  if (openSeat === "manager") return { kind: "manager", manager: harness.manager };
+  if (openSeat === "manager") return { kind: "instructions" };
   if (!openSeat) return null;
   const seat = harness.seats.find((s) => s.id === openSeat);
   return seat ? { kind: "seat", seat } : null;
 }
 
-function modalPrompt(target: SeatModalTarget): string {
+function modalPrompt(target: SeatModalTarget, instructions: string): string {
   switch (target.kind) {
-    case "manager":
-      return managerVisiblePrompt(target.manager);
+    case "instructions":
+      return instructions;
     case "seat":
       return seatVisiblePrompt(target.seat);
     default: {
@@ -612,11 +630,4 @@ function modalPrompt(target: SeatModalTarget): string {
       return _exhaustive;
     }
   }
-}
-
-function blurb(text: string, max = 120): string {
-  const trimmed = text.replace(/\s+/g, " ").trim();
-  if (!trimmed) return "";
-  if (trimmed.length <= max) return trimmed;
-  return `${trimmed.slice(0, max).trim()}…`;
 }

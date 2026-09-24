@@ -1,5 +1,5 @@
 {
-  "name": "@table/schema",
+  "name": "@quorum/schema",
   "version": "0.1.0",
   "type": "module",
   "exports": {

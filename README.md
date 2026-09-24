@@ -20,23 +20,23 @@ Pass/fail: a user who never opens `CLAUDE.md` sits an **a11y** coworker, asks fo
 
 | Path | Role |
 |---|---|
-| `.table/harness.json` | Source of truth |
-| `.table/runs.jsonl` | Append-only runtime events |
-| `CLAUDE.md` | Generated Quorum block (team lead brief + roster pointer) |
-| `.claude/agents/*.md` | One custom agent per coworker |
-| `.claude/skills/table-roster/` | Always-on roster cards |
-| `.claude/hooks/table-*.mjs` | Locked consider/skip protocol + trailer parse |
+| `.claude/agents/*.md` | The table. One custom agent per coworker. Quorum reads this folder and writes it back. |
+| `CLAUDE.md` | Pointer to `.claude/agents/` |
+| `.claude/hooks/quorum-*.mjs` | Builds roster cards from the agent files on each prompt, plus the locked consider/skip protocol |
+| `.quorum/harness.json` | Seats and permissions, written when you save the table |
+| `.quorum/instructions.md` | Optional text added to the system prompt. Missing or empty adds nothing |
+| `.quorum/runs.jsonl` | Append-only runtime events |
 
-The team lead’s prompt is the **team lead brief only**. Consider/skip is platform text in the Skill + `UserPromptSubmit` hook. Do not let users edit the protocol.
+Roster cards are not stored in the repo. The `UserPromptSubmit` hook builds them from `.claude/agents/*.md` and, when `.quorum/instructions.md` has text, adds that too. Do not let users edit the protocol.
 
 ## Repo layout
 
 ```
 apps/web          Vite + React Team canvas
-apps/cli          table init | open | compile | status
+apps/cli          quorum init | open | compile | status
 packages/schema   harness.json Zod schema, health, analytics
 packages/catalog  jobs / functions / metadata + interview
-packages/compiler harness → CLAUDE.md, agents, skill, hooks
+packages/compiler agents folder → CLAUDE.md pointer, agent files, hooks
 fixtures/sample   team lead + a11y + QA golden harness
 fixtures/demo-frontend  fake Claude Code project to open
 ```
@@ -53,15 +53,26 @@ pnpm dev          # API on :4780 + canvas on :5173, opens the demo repo
 Or against a real project:
 
 ```bash
-pnpm table init /path/to/repo
-pnpm table compile /path/to/repo
-pnpm table status /path/to/repo
-pnpm table open /path/to/repo
+pnpm quorum init /path/to/repo
+pnpm quorum compile /path/to/repo
+pnpm quorum status /path/to/repo
+pnpm quorum open /path/to/repo
 ```
+
+## Desktop
+
+```bash
+pnpm dev:desktop     # window against the built canvas
+pnpm dist:desktop    # installer for this machine
+```
+
+The installer lands in `apps/desktop/release`. On macOS that is a `.dmg`: open it and drag Quorum to Applications. A local build is ad-hoc signed, so the first open on another Mac may need a right-click → Open. Windows gets an NSIS setup wizard. Linux gets an AppImage.
+
+The app bundles [jeff](https://github.com/logan-markewich/jeff), the local Jev server, and starts it on `http://127.0.0.1:8000` when that port is free. `pnpm dev:desktop` and `pnpm dist:desktop` download the server and the GLiFormer weights into `apps/desktop/vendor/jeff` first (a few GB, not committed). A server already answering `/healthz` on port 8000 is left alone. Quorum writes a log at the app log path, `jeff.log`.
 
 ## Local Jev (open source)
 
-The roster decider talks to any server that speaks TypeSafe's System One API (`POST /v1/systemone`). TypeSafe's Jev is closed weights. Quorum defaults to a local stand-in at `http://127.0.0.1:8000` — [jeff](https://github.com/logan-markewich/jeff) is the one that runs on a laptop (CPU / Apple MPS / CUDA):
+The roster decider talks to any server that speaks TypeSafe's System One API (`POST /v1/systemone`). TypeSafe's Jev is closed weights. The desktop app ships a local stand-in at `http://127.0.0.1:8000`. [jeff](https://github.com/logan-markewich/jeff) is that server (CPU / Apple MPS / CUDA). To run it yourself, without the desktop app:
 
 ```bash
 git clone https://github.com/logan-markewich/jeff
@@ -71,19 +82,19 @@ uv run hf download knowledgator/gliformer-large-v1 --local-dir models/gliformer-
 uv run jeff    # http://localhost:8000
 ```
 
-Then enable it on the table:
+The compiled hooks always ask that server. No API key is required for a self-hosted one. Override the target with `JEV_ENDPOINT` / `TYPESAFE_BASE_URL` / `JEV_MODEL`. Setting `TYPESAFE_API_KEY` still points at TypeSafe's hosted Jev. If the local server is down, the hook matches the roster from the injected cards.
 
-```json
-"jev": { "enabled": true }
-```
+### Hosted Jev (TypeSafe)
 
-No API key is required for a self-hosted server. Override the target with `jev.endpoint` / `jev.model` in `harness.json`, or `JEV_ENDPOINT` / `TYPESAFE_BASE_URL` / `JEV_MODEL`. Setting `TYPESAFE_API_KEY` still points at TypeSafe's hosted Jev. If the local server is down, the team lead matches the roster from the injected cards as before.
+**Jev** in the top bar switches between local jeff and TypeSafe's hosted Jev. Hosted is more accurate, especially on the "worth the tokens" call, but needs a TypeSafe API key and sends each prompt to TypeSafe. The choice and key are saved per user in `~/.quorum/jev.json` (mode `0600`), never in the project, so a committed `harness.json` can't leak or require a key. The hooks read that file on every prompt. A saved `local` wins over a `TYPESAFE_API_KEY` in the shell. The saved key is only ever sent to `*.typesafe.ai`, even if a repo pins `jev.endpoint` elsewhere. In hosted mode the desktop app doesn't start the bundled jeff.
+
+Precedence: `JEV_ENDPOINT` → `TYPESAFE_BASE_URL` → `harness.jev.endpoint` → saved mode → `TYPESAFE_API_KEY` in env → local.
 
 ## Object model (harness.json)
 
 - `manager`: title, brief (done / decide-vs-delegate / conflict / voice / non-negotiables)
 - `seats[]`: job chip + function chips + metadata chips, `whenToConsider`, weight, tools, template or forked prompt
-- `jev`: optional roster decider (`enabled`, floors, `endpoint`, `model`)
+- `jev`: floors, and an optional `endpoint` / `model` pin. The decider always runs.
 - `permissions.canTouch`
 - `done` checklist ids bound to chips (a11y → axe)
 - `baselineAt` / `seatsActivatedAt` for before/after coverage
@@ -93,7 +104,7 @@ Chips are composition. HIPAA is a function chip on Security, labeled **flag for 
 
 ## Runtime protocol (locked)
 
-On every user prompt the hook injects team lead brief + roster cards + rules:
+On every user prompt the hook reads `.claude/agents/*.md` and injects instructions (when present) + roster cards + rules:
 
 1. Classify smalltalk vs work. Smalltalk → team lead only.
 2. Work → match roster. Skip allowed with a one-line reason.
@@ -101,7 +112,7 @@ On every user prompt the hook injects team lead brief + roster cards + rules:
 4. Answer as the team lead. End work replies with:
 
 ```text
-<!--table:consult
+<!--quorum:consult
 class:work
 a11y:skipped:no UI
 qa:used

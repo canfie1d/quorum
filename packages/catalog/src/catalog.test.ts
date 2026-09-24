@@ -21,7 +21,7 @@ import {
   recommendedTeams,
   teamById,
 } from "./teams.js";
-import type { Manager } from "@table/schema";
+import type { Manager } from "@quorum/schema";
 
 describe("catalog", () => {
   it("ships dozens of unique jobs and functions with default prompts", () => {

@@ -1,14 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Harness } from "@table/schema";
+import type { Harness } from "@quorum/schema";
 import { AGENT_DIRS, TABLE_AGENT_FOOTER } from "./agents.js";
-import { TABLE_LIB_MJS, PROMPT_SUBMIT_MJS, STOP_HOOK_MJS, renderSettingsJson } from "./hooks.js";
+import {
+  TABLE_LIB_MJS,
+  PROMPT_SUBMIT_MJS,
+  STOP_HOOK_MJS,
+  renderSettingsJson,
+} from "./hooks.js";
 import {
   agentFilename,
   mergeClaudeMd,
   renderAgentMarkdown,
   renderClaudeMdBlock,
-  renderSkillMarkdown,
   renderTableReadme,
 } from "./markdown.js";
 
@@ -26,22 +30,17 @@ export function compileHarness(harness: Harness): CompiledFile[] {
       mode: "merge-claude",
     },
     {
-      path: ".claude/skills/table-roster/SKILL.md",
-      contents: renderSkillMarkdown(harness),
-      mode: "replace",
-    },
-    {
-      path: ".claude/hooks/table-lib.mjs",
+      path: ".claude/hooks/quorum-lib.mjs",
       contents: TABLE_LIB_MJS,
       mode: "replace",
     },
     {
-      path: ".claude/hooks/table-prompt-submit.mjs",
+      path: ".claude/hooks/quorum-prompt-submit.mjs",
       contents: PROMPT_SUBMIT_MJS,
       mode: "replace",
     },
     {
-      path: ".claude/hooks/table-stop.mjs",
+      path: ".claude/hooks/quorum-stop.mjs",
       contents: STOP_HOOK_MJS,
       mode: "replace",
     },
@@ -51,7 +50,7 @@ export function compileHarness(harness: Harness): CompiledFile[] {
       mode: "merge-settings",
     },
     {
-      path: ".table/README.md",
+      path: ".quorum/README.md",
       contents: renderTableReadme(),
       mode: "replace",
     },
@@ -118,10 +117,9 @@ export function applyCompile(root: string, harness: Harness): ApplyResult {
     }
   }
 
-  const harnessPath = path.join(root, ".table", "harness.json");
-  fs.mkdirSync(path.dirname(harnessPath), { recursive: true });
-  fs.writeFileSync(harnessPath, `${JSON.stringify(harness, null, 2)}\n`);
-  written.push(".table/harness.json");
+  const skillDir = path.join(root, ".claude", "skills", "quorum-roster");
+  if (fs.existsSync(skillDir))
+    fs.rmSync(skillDir, { recursive: true, force: true });
 
   return { written, root };
 }
@@ -129,7 +127,6 @@ export function applyCompile(root: string, harness: Harness): ApplyResult {
 export function protocolFilesPresent(root: string): {
   claudeMd: boolean;
   agents: boolean;
-  skill: boolean;
   hooks: boolean;
 } {
   const has = (p: string) => fs.existsSync(path.join(root, p));
@@ -138,12 +135,15 @@ export function protocolFilesPresent(root: string): {
     return has(rel) && fs.readdirSync(dir).some((name) => name.endsWith(".md"));
   });
   return {
-    claudeMd: has("CLAUDE.md") && fs.readFileSync(path.join(root, "CLAUDE.md"), "utf8").includes("BEGIN TABLE GENERATED"),
+    claudeMd:
+      has("CLAUDE.md") &&
+      fs
+        .readFileSync(path.join(root, "CLAUDE.md"), "utf8")
+        .includes("BEGIN QUORUM GENERATED"),
     agents: agentFiles,
-    skill: has(".claude/skills/table-roster/SKILL.md"),
     hooks:
-      has(".claude/hooks/table-prompt-submit.mjs") &&
-      has(".claude/hooks/table-stop.mjs") &&
+      has(".claude/hooks/quorum-prompt-submit.mjs") &&
+      has(".claude/hooks/quorum-stop.mjs") &&
       has(".claude/settings.json"),
   };
 }

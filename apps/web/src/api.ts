@@ -1,12 +1,14 @@
-import type { InterviewState } from "@table/catalog";
-import type { Chip, Harness, HealthReport, ResultsReport, RosterFocus, Seat, SessionLighting } from "@table/schema";
-
-export type ProtocolFiles = {
-  claudeMd: boolean;
-  agents: boolean;
-  skill: boolean;
-  hooks: boolean;
-};
+import type { InterviewState } from "@quorum/catalog";
+import type {
+  Chip,
+  Harness,
+  HealthReport,
+  ProtocolFiles,
+  ResultsReport,
+  RosterFocus,
+  Seat,
+  SessionLighting,
+} from "@quorum/schema";
 
 export type ProjectSnapshot = {
   root: string;
@@ -17,10 +19,18 @@ export type ProjectSnapshot = {
   protocolFiles: ProtocolFiles;
   catalog: Chip[];
   fileConsent?: boolean;
+  instructions: string;
   written?: string[];
   hired?: string[];
   skipped?: Array<{ jobChip: string; reason?: string }>;
 };
+
+export class NoProjectOpen extends Error {
+  constructor() {
+    super("No project open");
+    this.name = "NoProjectOpen";
+  }
+}
 
 export class FileConsentRequired extends Error {
   readonly root: string;
@@ -32,10 +42,23 @@ export class FileConsentRequired extends Error {
   }
 }
 
+function noProjectFromBody(body: string): boolean {
+  try {
+    const parsed = JSON.parse(body) as { error?: string };
+    return parsed.error === "No project open";
+  } catch {
+    return false;
+  }
+}
+
 function consentFromBody(body: string): FileConsentRequired | null {
   try {
-    const parsed = JSON.parse(body) as { needsFileConsent?: boolean; root?: string };
-    if (parsed.needsFileConsent && parsed.root) return new FileConsentRequired(parsed.root);
+    const parsed = JSON.parse(body) as {
+      needsFileConsent?: boolean;
+      root?: string;
+    };
+    if (parsed.needsFileConsent && parsed.root)
+      return new FileConsentRequired(parsed.root);
   } catch {
     return null;
   }
@@ -47,6 +70,7 @@ async function json<T>(res: Response): Promise<T> {
     const body = await res.text();
     const consent = consentFromBody(body);
     if (consent) throw consent;
+    if (noProjectFromBody(body)) throw new NoProjectOpen();
     throw new Error(body || res.statusText);
   }
   return (await res.json()) as T;
@@ -60,13 +84,19 @@ export async function fetchLoad(): Promise<RosterFocus> {
   return json(await fetch("/api/load"));
 }
 
-export async function pickProjectDirectory(defaultPath?: string): Promise<string | null> {
+export async function pickProjectDirectory(
+  defaultPath?: string,
+): Promise<string | null> {
   const res = await fetch("/api/pick-directory", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ defaultPath }),
   });
-  const body = (await res.json()) as { path?: string; cancelled?: boolean; error?: string };
+  const body = (await res.json()) as {
+    path?: string;
+    cancelled?: boolean;
+    error?: string;
+  };
   if (!res.ok) throw new Error(body.error || res.statusText);
   if (body.cancelled || !body.path) return null;
   return body.path;
@@ -122,8 +152,8 @@ export async function addSeat(body: {
 
 export async function addSeats(
   seats: Array<{
-        name?: string;
-        jobChip: string;
+    name?: string;
+    jobChip: string;
     functionChips?: string[];
     metadataChips?: string[];
     weight?: Seat["weight"];
@@ -150,11 +180,25 @@ export async function addTeam(teamId: string): Promise<ProjectSnapshot> {
   );
 }
 
-export async function removeSeat(id: string): Promise<ProjectSnapshot> {
-  return json(await fetch(`/api/seats/${encodeURIComponent(id)}`, { method: "DELETE" }));
+export async function saveInstructions(text: string): Promise<ProjectSnapshot> {
+  return json(
+    await fetch("/api/instructions", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    }),
+  );
 }
 
-export async function continueInterview(state: InterviewState): Promise<InterviewState> {
+export async function removeSeat(id: string): Promise<ProjectSnapshot> {
+  return json(
+    await fetch(`/api/seats/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  );
+}
+
+export async function continueInterview(
+  state: InterviewState,
+): Promise<InterviewState> {
   const res = await fetch("/api/interview/turn", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -190,4 +234,31 @@ export async function sendSkipFeedback(body: {
       body: JSON.stringify(body),
     }),
   );
+}
+
+export type JevMode = "local" | "hosted";
+
+export type JevSettings = {
+  mode: JevMode;
+  hasKey: boolean;
+  keyHint?: string;
+};
+
+export async function fetchJevSettings(): Promise<JevSettings> {
+  return json(await fetch("/api/jev"));
+}
+
+/** `apiKey`: a string replaces the saved key, null clears it, omitted keeps it. */
+export async function saveJevSettings(body: {
+  mode: JevMode;
+  apiKey?: string | null;
+}): Promise<JevSettings> {
+  const res = await fetch("/api/jev", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const parsed = (await res.json().catch(() => ({}))) as JevSettings & { error?: string };
+  if (!res.ok) throw new Error(parsed.error || res.statusText);
+  return parsed;
 }

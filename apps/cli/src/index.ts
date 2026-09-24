@@ -2,8 +2,8 @@
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { applyCompile } from "@table/compiler";
-import { proofCaption } from "@table/schema";
+import { applyCompile } from "@quorum/compiler";
+import { proofCaption } from "@quorum/schema";
 import { grantFileConsent } from "./file-consent.js";
 import { initHarness, readHarness, resolveRepo } from "./fs-store.js";
 import { startServer } from "./server.js";
@@ -17,11 +17,11 @@ function printHelp() {
 Quorum — editor of record for a Claude Code project harness
 
 Usage:
-  table init [path]          Create .table/harness.json
-  table compile [path]       Compile harness to CLAUDE.md, agents, skill, hooks
-  table status [path]        Print setup health
-  table open [path]          Start the Team UI against a repo (default: demo fixture)
-  table help
+  quorum init [path]          Create .quorum/harness.json
+  quorum compile [path]       Compile harness to CLAUDE.md, agents, skill, hooks
+  quorum status [path]        Print setup health
+  quorum open [path]          Start the Team UI against a repo (default: demo fixture)
+  quorum help
 
 v1 is local. No auth. One user, one git repo.
 `.trim();
@@ -45,7 +45,7 @@ async function main(argv: string[]) {
       grantFileConsent(root);
       initHarness(root);
       const snap = projectSnapshot(root);
-      console.log(`Initialized Quorum harness at ${path.join(root, ".table/harness.json")}`);
+      console.log(`Initialized Quorum harness at ${path.join(root, ".quorum/harness.json")}`);
       console.log(`Team lead title: ${snap.harness.manager.title || "(draft)"}`);
       return;
     }
@@ -79,7 +79,7 @@ async function main(argv: string[]) {
       const noWeb = rest.includes("--no-web");
       const pathArg = rest.find((a) => !a.startsWith("-"));
       const root = resolveRepo(pathArg || defaultDemo());
-      const port = Number(process.env.TABLE_PORT || 4780);
+      const port = Number(process.env.QUORUM_PORT || 4780);
       await startServer({ root, port });
       console.log(`Quorum API on http://127.0.0.1:${port}  repo=${root}`);
       if (!noWeb) {
@@ -87,7 +87,7 @@ async function main(argv: string[]) {
         const vite = spawn("pnpm", ["exec", "vite", "--port", "5173", "--strictPort"], {
           cwd: webDir,
           stdio: "inherit",
-          env: { ...process.env, TABLE_API: `http://127.0.0.1:${port}` },
+          env: { ...process.env, QUORUM_API: `http://127.0.0.1:${port}` },
         });
         vite.on("exit", (code) => {
           if (code) process.exit(code);

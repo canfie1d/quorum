@@ -1,17 +1,10 @@
 import { computeRunProof, type ResultsProof } from "./analytics.js";
-import {
-  managerBriefIsFilled,
-  seatedSeats,
-  type Harness,
-  type HealthStatus,
-  type Seat,
-} from "./harness.js";
+import { seatedSeats, type Harness, type HealthStatus, type Seat } from "./harness.js";
 import { promptIntents, type RunEvent } from "./runs.js";
 
 export type ProtocolFiles = {
   claudeMd: boolean;
   agents: boolean;
-  skill: boolean;
   hooks: boolean;
 };
 
@@ -54,19 +47,10 @@ export function computeHealth(
   const runs = ctx.runs ?? [];
   const toolRequired = new Set(ctx.toolRequiredChipIds ?? []);
 
-  if (!managerBriefIsFilled(harness.manager)) {
-    staticReasons.push({
-      code: "manager_thin",
-      detail: "Your seat is empty. Write a prompt or interview to fill it.",
-    });
-  }
-
   if (seated.length === 0 && harness.seats.length === 0) {
     staticReasons.push({
       code: "no_seats",
-      detail: managerBriefIsFilled(harness.manager)
-        ? "No coworkers yet. Use an empty chair to add someone."
-        : "Fill your seat first. Then you can add coworkers.",
+      detail: "No coworkers yet. Use an empty chair to add someone.",
     });
   }
 
@@ -90,9 +74,6 @@ export function computeHealth(
   if (files) {
     if (!files.claudeMd) {
       staticReasons.push({ code: "missing_claude_md", detail: "CLAUDE.md Quorum block not compiled." });
-    }
-    if (!files.skill) {
-      staticReasons.push({ code: "missing_skill", detail: "table-roster Skill not compiled." });
     }
     if (!files.hooks) {
       staticReasons.push({ code: "missing_hooks", detail: "UserPromptSubmit / Stop hooks not compiled." });
@@ -172,7 +153,6 @@ function pickStatus(args: {
   const gapsRuntime = runtimeReasons.filter((r) =>
     r.code === "hyperactive" || r.code === "skip_wrong",
   );
-  if (!managerBriefIsFilled(harness.manager) && seatedCount === 0) return "draft";
   if (harness.seats.length === 0) return "draft";
   if (blockingStatic.some((r) => r.code === "missing_when" || r.code === "missing_tools" || r.code.startsWith("missing_"))) {
     return "gaps";

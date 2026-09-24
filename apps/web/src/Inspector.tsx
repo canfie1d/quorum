@@ -1,4 +1,4 @@
-import { proofCaption, type HealthReason, type HealthReport, type ResultsReport } from "@table/schema";
+import { proofCaption, type HealthReason, type HealthReport, type ResultsReport } from "@quorum/schema";
 import {
   coverageCaption,
   healthLabel,

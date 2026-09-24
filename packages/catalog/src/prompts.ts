@@ -1,4 +1,4 @@
-import type { Chip } from "@table/schema";
+import type { Chip } from "@quorum/schema";
 
 const FINDINGS =
   "You do not ship a lecture. You ship findings the team lead can act on: what's wrong or missing, who it blocks, the smallest fix.";

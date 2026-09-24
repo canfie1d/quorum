@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { distinctManagerTitle, type Chip, type Manager, type Seat, type SeatFocus, type Weight } from "@table/schema";
-import { chipById, toolOptions, type InterviewResult, type InterviewSubject } from "@table/catalog";
+import { type Chip, type Seat, type SeatFocus, type Weight } from "@quorum/schema";
+import { chipById, toolOptions, type InterviewResult, type InterviewSubject } from "@quorum/catalog";
 import { AgentAvatar } from "./Avatar";
 import { Interview } from "./Interview";
 import { seatNote } from "./RosterFocus";
 import { SheetClose } from "./SheetClose";
 
 export type SeatModalTarget =
-  | { kind: "manager"; manager: Manager }
+  | { kind: "instructions" }
   | { kind: "seat"; seat: Seat };
 
 type Phase = "prompt" | "confirm" | "interview" | "remove";
@@ -20,7 +20,6 @@ type Props = {
   focusSeat?: SeatFocus;
   onChangePrompt: (prompt: string) => void;
   onChangeSeat?: (seat: Seat) => void;
-  onChangeManager?: (manager: Manager) => void;
   onSave: () => void | Promise<void>;
   onClose: () => void;
   onRemove?: () => void;
@@ -34,7 +33,6 @@ export function SeatModal({
   focusSeat,
   onChangePrompt,
   onChangeSeat,
-  onChangeManager,
   onSave,
   onClose,
   onRemove,
@@ -42,7 +40,7 @@ export function SeatModal({
 }: Props) {
   const [phase, setPhase] = useState<Phase>("prompt");
   const hasPrompt = prompt.trim().length > 0;
-  const subject = interviewSubject(target);
+  const subject = target.kind === "seat" ? interviewSubject(target) : null;
 
   function requestInterview() {
     if (hasPrompt) setPhase("confirm");
@@ -52,6 +50,7 @@ export function SeatModal({
   function body() {
     switch (phase) {
       case "interview":
+        if (!subject) return editor();
         return (
           <Interview
             subject={subject}
@@ -91,7 +90,6 @@ export function SeatModal({
         focusSeat={focusSeat}
         onChangePrompt={onChangePrompt}
         onChangeSeat={onChangeSeat}
-        onChangeManager={onChangeManager}
         subject={subject}
         onInterview={requestInterview}
         onInterviewComplete={onInterviewComplete}
@@ -105,7 +103,7 @@ export function SeatModal({
     <div
       className="overlay"
       role="dialog"
-      aria-label={target.kind === "manager" ? "Configure your seat" : `Configure ${target.seat.name}`}
+      aria-label={target.kind === "instructions" ? "Instructions" : `Configure ${target.seat.name}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -124,7 +122,6 @@ function DetailsEditor({
   focusSeat,
   onChangePrompt,
   onChangeSeat,
-  onChangeManager,
   subject,
   onInterview,
   onInterviewComplete,
@@ -136,8 +133,7 @@ function DetailsEditor({
   focusSeat?: SeatFocus;
   onChangePrompt: (prompt: string) => void;
   onChangeSeat?: (seat: Seat) => void;
-  onChangeManager?: (manager: Manager) => void;
-  subject: InterviewSubject;
+  subject: InterviewSubject | null;
   onInterview: () => void;
   onInterviewComplete: (result: InterviewResult) => void;
   onSave: () => void | Promise<void>;
@@ -145,7 +141,8 @@ function DetailsEditor({
 }) {
   const [saving, setSaving] = useState(false);
   const [writing, setWriting] = useState(false);
-  const showInterview = prompt.trim().length === 0 && !writing;
+  const direct = target.kind === "instructions";
+  const showInterview = !direct && prompt.trim().length === 0 && !writing;
   return (
     <>
       <div className="details-page">
@@ -154,8 +151,7 @@ function DetailsEditor({
             target,
             focusSeat,
             onChangeSeat,
-            onChangeManager,
-            showInterview ? (
+            direct ? null : showInterview ? (
               <button type="button" className="ghost-btn" onClick={() => setWriting(true)} disabled={saving}>
                 Write
               </button>
@@ -175,18 +171,22 @@ function DetailsEditor({
           )}
         </aside>
         <div className="details-main">
-          {showInterview ? (
+          {showInterview && subject ? (
             <div className="prompt-interview">
               <Interview subject={subject} onComplete={onInterviewComplete} />
             </div>
           ) : (
             <div className="field prompt-field">
-              <label htmlFor="seat-prompt">Prompt</label>
+              <label htmlFor="seat-prompt">{direct ? "Instructions" : "Prompt"}</label>
               <textarea
                 id="seat-prompt"
                 className="prompt-area"
                 value={prompt}
-                placeholder="Write the prompt."
+                placeholder={
+                  direct
+                    ? "Added to the system prompt. Leave this blank to add nothing."
+                    : "Write the prompt."
+                }
                 onChange={(e) => onChangePrompt(e.target.value)}
               />
             </div>
@@ -221,18 +221,11 @@ function identity(
   target: SeatModalTarget,
   focusSeat: SeatFocus | undefined,
   onChangeSeat: ((seat: Seat) => void) | undefined,
-  onChangeManager: ((manager: Manager) => void) | undefined,
   mode: ReactNode,
 ) {
   switch (target.kind) {
-    case "manager":
-      return (
-        <ManagerDetails
-          manager={target.manager}
-          onChange={onChangeManager}
-          mode={mode}
-        />
-      );
+    case "instructions":
+      return <InstructionsDetails />;
     case "seat":
       return (
         <CoworkerDetails
@@ -249,36 +242,17 @@ function identity(
   }
 }
 
-function ManagerDetails({
-  manager,
-  onChange,
-  mode,
-}: {
-  manager: Manager;
-  onChange?: (manager: Manager) => void;
-  mode: ReactNode;
-}) {
+function InstructionsDetails() {
   return (
     <>
       <div className="details-side-top">
-        <p className="eyebrow">Your seat · team lead</p>
-        {mode}
+        <p className="eyebrow">Instructions · optional</p>
       </div>
-      <h2 className="details-name">You</h2>
+      <h2 className="details-name">Instructions</h2>
       <p className="help">
-        This prompt is how teammates read you. Opening a new project keeps this seat. Fill it before
-        you add anyone else.
+        This text is added to the system prompt. Leave it empty and nothing is added. Hiring does not
+        wait on it.
       </p>
-      {distinctManagerTitle(manager.title) ? (
-        <div className="field">
-          <label htmlFor="manager-title">Title</label>
-          <input
-            id="manager-title"
-            value={manager.title}
-            onChange={(e) => onChange?.({ ...manager, title: e.target.value })}
-          />
-        </div>
-      ) : null}
     </>
   );
 }
@@ -528,8 +502,7 @@ export function RemoveSeatWarning({
   );
 }
 
-function interviewSubject(target: SeatModalTarget): InterviewSubject {
-  if (target.kind === "manager") return { kind: "manager" };
+function interviewSubject(target: Extract<SeatModalTarget, { kind: "seat" }>): InterviewSubject {
   return {
     kind: "seat",
     name: target.seat.name,

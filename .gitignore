@@ -6,5 +6,8 @@ dist
 coverage
 .turbo
 apps/web/dist
-.table/tmp
+apps/desktop/dist
+apps/desktop/release
+apps/desktop/vendor
+.quorum/tmp
 agent-tools

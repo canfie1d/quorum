@@ -6,8 +6,8 @@ import {
   chipById,
   CATALOG_CHIPS,
   seatPrompt,
-} from "@table/catalog";
-import type { Harness, Seat, Weight } from "@table/schema";
+} from "@quorum/catalog";
+import type { Harness, Seat, Weight } from "@quorum/schema";
 import { agentFilename, renderAgentMarkdown } from "./markdown.js";
 
 export const TABLE_FOOTER = "You report to the team lead.";

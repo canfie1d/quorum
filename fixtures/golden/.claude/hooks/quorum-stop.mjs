@@ -4,24 +4,24 @@ import {
   appendEvents,
   detectReminders,
   excerpt,
-  findTableRoot,
+  findQuorumRoot,
   heuristicClass,
   isProtocolMiss,
   lastUserAndAssistant,
-  loadHarness,
+  loadAgentSeats,
   mergeDecisionWithTrailer,
   parseTrailer,
   readJevCache,
   readRuns,
   readStdin,
-} from "./table-lib.mjs";
+} from "./quorum-lib.mjs";
 
 const payload = await readStdin();
 const cwd = payload.cwd || process.cwd();
-const root = findTableRoot(cwd);
+const root = findQuorumRoot(cwd);
 if (!root) process.exit(0);
 
-const harness = loadHarness(root);
+const seats = loadAgentSeats(root);
 const ts = new Date().toISOString();
 const sessionId = payload.session_id || payload.sessionId;
 const runId = payload.transcript_path
@@ -119,6 +119,6 @@ if (parsed) {
 }
 
 const previous = readRuns(root);
-events.push(...detectReminders(harness, previous, user, runId, ts, sessionId));
+events.push(...detectReminders(seats, previous, user, runId, ts, sessionId));
 appendEvents(root, events);
 process.exit(0);

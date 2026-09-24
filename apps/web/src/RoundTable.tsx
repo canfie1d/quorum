@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { pickProjectDirectory } from "./api";
-import { distinctManagerTitle, TABLE_SEAT_CAPACITY, type Seat, type SeatJevMeta } from "@table/schema";
+import { TABLE_SEAT_CAPACITY, type Seat, type SeatJevMeta } from "@quorum/schema";
 import { AgentAvatar } from "./Avatar";
-import { formatChance, MANAGER_ID, managerSeatPosition, rectSeatPositions } from "./format";
+import { formatChance, rectSeatPositions } from "./format";
+import { PageIcon } from "./PageIcon";
 import { bioAnchor, bioShift, SeatBio, type SeatState } from "./SeatBio";
 import { seatViewTransitionName } from "./viewTransition";
 import { WeightIcon } from "./WeightIcon";
@@ -11,7 +12,6 @@ const SEAT_RING = { halfW: 41, halfH: 32 };
 const GHOST_RING = { halfW: 26, halfH: 16 };
 
 type Props = {
-  title: string;
   root: string;
   seated: Seat[];
   benched: Seat[];
@@ -23,11 +23,10 @@ type Props = {
   skippedSeatIds: string[];
   seatJevMeta: Record<string, SeatJevMeta>;
   seatSpawnP: Record<string, number>;
-  managerPromptBlurb: string;
-  ownSeatFilled: boolean;
-  onSelectManager: () => void;
+  instructionsFilled: boolean;
+  instructionsOpen: boolean;
+  onOpenInstructions: () => void;
   onSelectSeat: (id: string) => void;
-  onOpenManagerPrompt: () => void;
   onOpenPrompt: (id: string) => void;
   onCloseCard: () => void;
   onSelectEmptySeat: () => void;
@@ -43,7 +42,6 @@ function stateFor(id: string, lit: string[], skipped: string[]): SeatState {
 }
 
 export function RoundTable({
-  title,
   root,
   seated,
   benched,
@@ -55,11 +53,10 @@ export function RoundTable({
   skippedSeatIds,
   seatJevMeta,
   seatSpawnP,
-  managerPromptBlurb,
-  ownSeatFilled,
-  onSelectManager,
+  instructionsFilled,
+  instructionsOpen,
+  onOpenInstructions,
   onSelectSeat,
-  onOpenManagerPrompt,
   onOpenPrompt,
   onCloseCard,
   onSelectEmptySeat,
@@ -69,14 +66,12 @@ export function RoundTable({
 }: Props) {
   const emptyCount = Math.max(0, TABLE_SEAT_CAPACITY - seated.length);
   const seats = rectSeatPositions(TABLE_SEAT_CAPACITY, SEAT_RING.halfW, SEAT_RING.halfH);
-  const you = managerSeatPosition(SEAT_RING.halfW);
   const ghostSpots = rectSeatPositions(
     Math.max(ghosts.length, 1),
     GHOST_RING.halfW,
     GHOST_RING.halfH,
   );
   const showBench = benched.length > 0 || seated.length >= TABLE_SEAT_CAPACITY;
-  const chairLabel = managerChairLabel(title, ownSeatFilled);
   const weightRef = useRef<HTMLButtonElement>(null);
   const liftWeight = () => animateWeight(weightRef.current, "up");
   const dropWeight = (event: { currentTarget: HTMLButtonElement; relatedTarget: EventTarget | null }) => {
@@ -157,45 +152,17 @@ export function RoundTable({
           </span>
           <WeightIcon />
         </button>
-        <div
-          className={`manager ${selectedId === MANAGER_ID ? "selected" : ""} ${expandedId === MANAGER_ID ? "expanded" : ""} ${ownSeatFilled ? "" : "empty"}`}
-          style={{ left: `${50 + you.x}%`, top: `${50 + you.y}%` }}
+        <button
+          type="button"
+          className={`table-page${instructionsOpen ? " open" : ""}${instructionsFilled ? " filled" : ""}`}
+          onClick={onOpenInstructions}
+          aria-expanded={instructionsOpen}
+          aria-label="Instructions"
+          title="Instructions"
         >
-          <button
-            type="button"
-            className="seat-hit"
-            onClick={onSelectManager}
-            aria-expanded={expandedId === MANAGER_ID}
-            aria-label={ownSeatFilled ? "Your seat" : "Fill your seat"}
-            style={{ visibility: expandedId === MANAGER_ID ? "hidden" : "visible" }}
-          >
-            <div
-              className="plaque"
-              style={{
-                viewTransitionName:
-                  expandedId === MANAGER_ID || detailId === MANAGER_ID
-                    ? undefined
-                    : seatViewTransitionName(MANAGER_ID),
-              }}
-            >
-              <b>YOU</b>
-              <span>team lead</span>
-            </div>
-            {chairLabel ? <div className="manager-title">{chairLabel}</div> : null}
-          </button>
-          {expandedId === MANAGER_ID ? (
-            <SeatBio
-              kind="manager"
-              title={title}
-              filled={ownSeatFilled}
-              promptBlurb={managerPromptBlurb}
-              transitionName={detailId === MANAGER_ID ? undefined : seatViewTransitionName(MANAGER_ID)}
-              anchor="right"
-              onOpenDetails={onOpenManagerPrompt}
-              onClose={onCloseCard}
-            />
-          ) : null}
-        </div>
+          <span className="table-page-shadow" />
+          <PageIcon />
+        </button>
         {seated.map((seat, i) => {
           const pos = seats[i] ?? { x: 0, y: 0 };
           const state = stateFor(seat.id, litSeatIds, skippedSeatIds);
@@ -222,13 +189,13 @@ export function RoundTable({
             <button
               key={`empty-${i}`}
               type="button"
-              className={`seat empty ${ownSeatFilled ? "add" : ""}`}
+              className="seat empty add"
               style={{ left: `${50 + pos.x}%`, top: `${50 + pos.y}%` }}
               onClick={onSelectEmptySeat}
-              aria-label={ownSeatFilled ? "Add a coworker" : "Fill your seat first"}
+              aria-label="Add a coworker"
             >
-              <div className="chair">{ownSeatFilled ? "+" : ""}</div>
-              <div className="seat-name">{ownSeatFilled ? "add" : "empty"}</div>
+              <div className="chair">+</div>
+              <div className="seat-name">add</div>
             </button>
           );
         })}
@@ -262,7 +229,6 @@ export function RoundTable({
           skippedSeatIds={skippedSeatIds}
           seatJevMeta={seatJevMeta}
           seatSpawnP={seatSpawnP}
-          ownSeatFilled={ownSeatFilled}
           onCloseCard={onCloseCard}
           showAdd={seated.length >= TABLE_SEAT_CAPACITY}
           onSelectSeat={onSelectSeat}
@@ -384,7 +350,6 @@ function OverflowBench({
   skippedSeatIds,
   seatJevMeta,
   seatSpawnP,
-  ownSeatFilled,
   showAdd,
   onSelectSeat,
   onOpenPrompt,
@@ -399,7 +364,6 @@ function OverflowBench({
   skippedSeatIds: string[];
   seatJevMeta: Record<string, SeatJevMeta>;
   seatSpawnP: Record<string, number>;
-  ownSeatFilled: boolean;
   showAdd: boolean;
   onSelectSeat: (id: string) => void;
   onOpenPrompt: (id: string) => void;
@@ -430,22 +394,17 @@ function OverflowBench({
         {showAdd ? (
           <button
             type="button"
-            className={`seat empty bench-add ${ownSeatFilled ? "add" : ""}`}
+            className="seat empty bench-add add"
             onClick={onSelectEmptySeat}
-            aria-label={ownSeatFilled ? "Add a coworker" : "Fill your seat first"}
+            aria-label="Add a coworker"
           >
-            <div className="chair">{ownSeatFilled ? "+" : ""}</div>
-            <div className="seat-name">{ownSeatFilled ? "add" : "empty"}</div>
+            <div className="chair">+</div>
+            <div className="seat-name">add</div>
           </button>
         ) : null}
       </div>
     </div>
   );
-}
-
-function managerChairLabel(title: string, filled: boolean): string {
-  if (!filled) return "fill this seat";
-  return distinctManagerTitle(title);
 }
 
 function jevNoteFor(state: SeatState, meta?: SeatJevMeta): string | null {

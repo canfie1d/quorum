@@ -1,5 +1,5 @@
 {
-  "name": "@table/compiler",
+  "name": "@quorum/compiler",
   "version": "0.1.0",
   "type": "module",
   "exports": {
@@ -10,8 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@table/catalog": "workspace:*",
-    "@table/schema": "workspace:*"
+    "@quorum/catalog": "workspace:*",
+    "@quorum/schema": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.13.10",

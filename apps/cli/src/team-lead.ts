@@ -1,16 +1,16 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { managerBriefIsFilled, ManagerSchema, type Manager } from "@table/schema";
-import { readHarness, writeHarness } from "./fs-store.js";
+import { managerBriefIsFilled, ManagerSchema, type Manager } from "@quorum/schema";
+import { harnessPath, readHarness, writeHarness } from "./fs-store.js";
 
 const FILE_NAME = "manager.json";
 
 /** User-level seat. Override in tests so a developer machine is never read. */
 export function teamLeadDirectory(): string {
-  const override = process.env.TABLE_LEAD_DIR?.trim();
+  const override = process.env.QUORUM_LEAD_DIR?.trim();
   if (override) return path.resolve(override);
-  return path.join(os.homedir(), ".table");
+  return path.join(os.homedir(), ".quorum");
 }
 
 function teamLeadPath(): string {
@@ -50,6 +50,7 @@ function sameTeamLead(a: Manager, b: Manager): boolean {
  * Returns true when this project's harness changed.
  */
 export function installRememberedTeamLead(root: string): boolean {
+  if (!fs.existsSync(harnessPath(root))) return false;
   const current = readHarness(root);
   const remembered = readRememberedTeamLead();
   if (!remembered) {

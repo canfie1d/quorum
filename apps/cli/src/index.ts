@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { applyCompile } from "@quorum/compiler";
 import { proofCaption } from "@quorum/schema";
+import { loadJevEnv } from "./env-file.js";
 import { grantFileConsent } from "./file-consent.js";
 import { initHarness, readHarness, resolveRepo } from "./fs-store.js";
 import { startServer } from "./server.js";
@@ -33,6 +34,7 @@ function defaultDemo(): string {
 }
 
 async function main(argv: string[]) {
+  loadJevEnv();
   const [cmd = "help", ...rest] = argv;
   switch (cmd) {
     case "help":

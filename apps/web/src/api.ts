@@ -236,12 +236,10 @@ export async function sendSkipFeedback(body: {
   );
 }
 
-export type JevMode = "local" | "hosted";
-
 export type JevSettings = {
-  mode: JevMode;
   hasKey: boolean;
   keyHint?: string;
+  fromEnv?: boolean;
 };
 
 export async function fetchJevSettings(): Promise<JevSettings> {
@@ -250,7 +248,6 @@ export async function fetchJevSettings(): Promise<JevSettings> {
 
 /** `apiKey`: a string replaces the saved key, null clears it, omitted keeps it. */
 export async function saveJevSettings(body: {
-  mode: JevMode;
   apiKey?: string | null;
 }): Promise<JevSettings> {
   const res = await fetch("/api/jev", {

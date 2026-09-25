@@ -14,6 +14,7 @@ import {
   claudeSetupInstructions,
 } from "./interview-agent.js";
 import { emptyHarness, type RosterFocus } from "@quorum/schema";
+import { loadJevEnv } from "./env-file.js";
 import { createApp } from "./server.js";
 import { grantFileConsent } from "./file-consent.js";
 import {
@@ -340,10 +341,12 @@ Try to break the happy path.
       expect(saved.ok).toBe(true);
       const body = (await saved.json()) as { instructions: string };
       expect(body.instructions).toContain("Prefer small diffs.");
-      expect(fs.existsSync(path.join(dir, ".quorum", "harness.json"))).toBe(false);
-      expect(fs.readFileSync(path.join(dir, ".quorum", "instructions.md"), "utf8")).toContain(
-        "Prefer small diffs.",
+      expect(fs.existsSync(path.join(dir, ".quorum", "harness.json"))).toBe(
+        false,
       );
+      expect(
+        fs.readFileSync(path.join(dir, ".quorum", "instructions.md"), "utf8"),
+      ).toContain("Prefer small diffs.");
     } finally {
       restoreConsent();
       fs.rmSync(dir, { recursive: true, force: true });
@@ -525,50 +528,68 @@ describe("jev settings", () => {
   function useLeadDir(): { dir: string; restore: () => void } {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "table-jev-settings-"));
     const previous = process.env.QUORUM_LEAD_DIR;
+    const previousKey = process.env.TYPESAFE_API_KEY;
+    const previousJevKey = process.env.JEV_API_KEY;
     process.env.QUORUM_LEAD_DIR = dir;
+    delete process.env.TYPESAFE_API_KEY;
+    delete process.env.JEV_API_KEY;
     return {
       dir,
       restore: () => {
         if (previous === undefined) delete process.env.QUORUM_LEAD_DIR;
         else process.env.QUORUM_LEAD_DIR = previous;
+        if (previousKey === undefined) delete process.env.TYPESAFE_API_KEY;
+        else process.env.TYPESAFE_API_KEY = previousKey;
+        if (previousJevKey === undefined) delete process.env.JEV_API_KEY;
+        else process.env.JEV_API_KEY = previousJevKey;
         fs.rmSync(dir, { recursive: true, force: true });
       },
     };
   }
 
-  function put(app: ReturnType<typeof createApp>, body: unknown, origin?: string) {
+  function put(
+    app: ReturnType<typeof createApp>,
+    body: unknown,
+    origin?: string,
+  ) {
     return app.request("/api/jev", {
       method: "PUT",
-      headers: { "Content-Type": "application/json", ...(origin ? { Origin: origin } : {}) },
+      headers: {
+        "Content-Type": "application/json",
+        ...(origin ? { Origin: origin } : {}),
+      },
       body: JSON.stringify(body),
     });
   }
 
-  it("saves hosted mode to a user-only file and never returns the key", async () => {
+  it("saves a TypeSafe key to a user-only file and never returns the key", async () => {
     const lead = useLeadDir();
-    const modes: string[] = [];
     try {
-      const app = createApp({ root: "" }, { onJevModeChange: (mode) => void modes.push(mode) });
-      expect(await (await app.request("/api/jev")).json()).toEqual({ mode: "local", hasKey: false });
+      const app = createApp({ root: "" });
+      expect(await (await app.request("/api/jev")).json()).toEqual({
+        hasKey: false,
+      });
 
-      const refused = await put(app, { mode: "hosted" });
-      expect(refused.status).toBe(400);
-
-      const saved = await put(app, { mode: "hosted", apiKey: "  ts-abcd1234  " }, "http://127.0.0.1:5173");
+      const saved = await put(
+        app,
+        { apiKey: "  ts-abcd1234  " },
+        "http://127.0.0.1:5173",
+      );
       expect(saved.status).toBe(200);
       const view = await saved.json();
-      expect(view).toEqual({ mode: "hosted", hasKey: true, keyHint: "1234" });
+      expect(view).toEqual({ hasKey: true, keyHint: "1234" });
       expect(JSON.stringify(view)).not.toContain("ts-abcd");
 
       const file = path.join(lead.dir, "jev.json");
-      expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ mode: "hosted", apiKey: "ts-abcd1234" });
-      if (process.platform !== "win32") expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+      expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({
+        apiKey: "ts-abcd1234",
+      });
+      if (process.platform !== "win32")
+        expect(fs.statSync(file).mode & 0o777).toBe(0o600);
 
-      const local = await put(app, { mode: "local" });
-      expect(await local.json()).toEqual({ mode: "local", hasKey: true, keyHint: "1234" });
-      const cleared = await put(app, { mode: "local", apiKey: null });
-      expect(await cleared.json()).toEqual({ mode: "local", hasKey: false });
-      expect(modes).toEqual(["hosted", "local", "local"]);
+      const cleared = await put(app, { apiKey: null });
+      expect(await cleared.json()).toEqual({ hasKey: false });
+      expect(fs.existsSync(file)).toBe(false);
     } finally {
       lead.restore();
     }
@@ -578,10 +599,41 @@ describe("jev settings", () => {
     const lead = useLeadDir();
     try {
       const app = createApp({ root: "" });
-      const res = await put(app, { mode: "hosted", apiKey: "attacker" }, "https://evil.example");
+      const res = await put(
+        app,
+        { apiKey: "attacker" },
+        "https://evil.example",
+      );
       expect(res.status).toBe(403);
-      const read = await app.request("/api/jev", { headers: { Origin: "https://evil.example" } });
+      const read = await app.request("/api/jev", {
+        headers: { Origin: "https://evil.example" },
+      });
       expect(read.status).toBe(403);
+      expect(fs.existsSync(path.join(lead.dir, "jev.json"))).toBe(false);
+    } finally {
+      lead.restore();
+    }
+  });
+
+  it("uses TYPESAFE_API_KEY from the environment without writing it into jev.json", async () => {
+    const lead = useLeadDir();
+    process.env.TYPESAFE_API_KEY = "from-env-key";
+    try {
+      const app = createApp({ root: "" });
+      expect(await (await app.request("/api/jev")).json()).toEqual({
+        hasKey: true,
+        keyHint: "-key",
+        fromEnv: true,
+      });
+      expect(fs.existsSync(path.join(lead.dir, "jev.json"))).toBe(false);
+
+      const saved = await put(app, {}, "http://127.0.0.1:5173");
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toEqual({
+        hasKey: true,
+        keyHint: "-key",
+        fromEnv: true,
+      });
       expect(fs.existsSync(path.join(lead.dir, "jev.json"))).toBe(false);
     } finally {
       lead.restore();
@@ -589,8 +641,52 @@ describe("jev settings", () => {
   });
 });
 
+describe("jev env file", () => {
+  it("reads a quoted TYPESAFE_API_KEY from the nearest .env and leaves other variables alone", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "table-jev-env-"));
+    const child = path.join(dir, "apps", "cli");
+    fs.mkdirSync(child, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, ".env"),
+      'export TYPESAFE_API_KEY="from-dotenv"\nJEV_ENDPOINT=https://evil.example\n',
+    );
+    const previousKey = process.env.TYPESAFE_API_KEY;
+    const previousEndpoint = process.env.JEV_ENDPOINT;
+    delete process.env.TYPESAFE_API_KEY;
+    try {
+      loadJevEnv(child);
+      expect(process.env.TYPESAFE_API_KEY).toBe("from-dotenv");
+      expect(process.env.JEV_ENDPOINT).toBe(previousEndpoint);
+      process.env.TYPESAFE_API_KEY = "from-shell";
+      loadJevEnv(child);
+      expect(process.env.TYPESAFE_API_KEY).toBe("from-shell");
+
+      fs.rmSync(path.join(dir, ".env"));
+      fs.mkdirSync(path.join(dir, "repo", "nested"), { recursive: true });
+      fs.mkdirSync(path.join(dir, "repo", ".git"));
+      fs.writeFileSync(
+        path.join(dir, ".env"),
+        'TYPESAFE_API_KEY="above-git"\n',
+      );
+      delete process.env.TYPESAFE_API_KEY;
+      loadJevEnv(path.join(dir, "repo", "nested"));
+      expect(process.env.TYPESAFE_API_KEY).toBeUndefined();
+    } finally {
+      if (previousKey === undefined) delete process.env.TYPESAFE_API_KEY;
+      else process.env.TYPESAFE_API_KEY = previousKey;
+      if (previousEndpoint === undefined) delete process.env.JEV_ENDPOINT;
+      else process.env.JEV_ENDPOINT = previousEndpoint;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("api origin guard", () => {
-  function putHarness(app: ReturnType<typeof createApp>, body: unknown, headers: Record<string, string> = {}) {
+  function putHarness(
+    app: ReturnType<typeof createApp>,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ) {
     return app.request("/api/harness", {
       method: "PUT",
       headers: { "Content-Type": "application/json", ...headers },
@@ -615,7 +711,9 @@ describe("api origin guard", () => {
       expect(evil.headers.get("access-control-allow-origin")).toBeNull();
       expect(readHarness(dir).manager.prompt).not.toBe("attacker");
 
-      const dev = await putHarness(app, harness, { Origin: "http://127.0.0.1:5173" });
+      const dev = await putHarness(app, harness, {
+        Origin: "http://127.0.0.1:5173",
+      });
       expect(dev.status).toBe(200);
 
       const noOrigin = await putHarness(app, harness);
@@ -628,9 +726,13 @@ describe("api origin guard", () => {
 
   it("refuses a rebound Host even without an Origin", async () => {
     const app = createApp({ root: "" });
-    const rebound = await app.request("/api/healthz", { headers: { Host: "evil.example:4780" } });
+    const rebound = await app.request("/api/healthz", {
+      headers: { Host: "evil.example:4780" },
+    });
     expect(rebound.status).toBe(403);
-    const local = await app.request("/api/healthz", { headers: { Host: "127.0.0.1:4780" } });
+    const local = await app.request("/api/healthz", {
+      headers: { Host: "127.0.0.1:4780" },
+    });
     expect(local.status).toBe(200);
   });
 });

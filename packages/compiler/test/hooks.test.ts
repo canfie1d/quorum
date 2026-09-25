@@ -71,7 +71,7 @@ describe("runtime hooks", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("calls a local System One stand-in without an API key", async () => {
+  it("calls the System One endpoint from JEV_ENDPOINT without an API key", async () => {
     const server = await listenSystemOne((body) => {
       expect(body.model).toBe("jev-latest");
       expect(body.questions?.promptClass?.type).toBe("choice");
@@ -212,7 +212,9 @@ describe("runtime hooks", () => {
       authorization = headers.authorization;
       return {
         model: "gliformer-large-v1",
-        answers: { promptClass: { type: "choice", choice: "work", confidence: 0.9 } },
+        answers: {
+          promptClass: { type: "choice", choice: "work", confidence: 0.9 },
+        },
       };
     });
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "table-jev-key-"));
@@ -228,7 +230,10 @@ describe("runtime hooks", () => {
       });
       applyCompile(dir, harness);
       fs.mkdirSync(path.join(dir, ".quorum"), { recursive: true });
-      fs.writeFileSync(path.join(dir, ".quorum/harness.json"), JSON.stringify(harness));
+      fs.writeFileSync(
+        path.join(dir, ".quorum/harness.json"),
+        JSON.stringify(harness),
+      );
       const hook = path.join(dir, ".claude/hooks/quorum-prompt-submit.mjs");
       const result = await runHook(
         hook,
@@ -253,17 +258,20 @@ describe("runtime hooks", () => {
     }
   });
 
-  it("routes to hosted Jev with the saved key when the user picked hosted", () => {
+  it("asks TypeSafe and uses a saved key when the environment has none", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "table-jev-mode-"));
     const leadDir = fs.mkdtempSync(path.join(os.tmpdir(), "table-jev-lead-"));
     try {
-      applyCompile(dir, parseHarness(JSON.parse(fs.readFileSync(samplePath, "utf8"))));
+      applyCompile(
+        dir,
+        parseHarness(JSON.parse(fs.readFileSync(samplePath, "utf8"))),
+      );
       const probe = path.join(dir, ".claude/hooks/probe.mjs");
       fs.writeFileSync(
         probe,
         `import { readJevSettings, resolveJevEndpoint, resolveJevKey } from "./quorum-lib.mjs";
 const settings = readJevSettings();
-const endpoint = resolveJevEndpoint({}, settings);
+const endpoint = resolveJevEndpoint({});
 process.stdout.write(JSON.stringify({ endpoint, key: resolveJevKey(endpoint, settings) ?? null }));
 `,
       );
@@ -281,18 +289,115 @@ process.stdout.write(JSON.stringify({ endpoint, key: resolveJevKey(endpoint, set
           },
         });
         expect(result.status, result.stderr).toBe(0);
-        return JSON.parse(result.stdout) as { endpoint: string; key: string | null };
+        return JSON.parse(result.stdout) as {
+          endpoint: string;
+          key: string | null;
+        };
       };
 
-      expect(resolve(null)).toEqual({ endpoint: "http://127.0.0.1:8000/v1/systemone", key: null });
+      expect(resolve(null)).toEqual({
+        endpoint: "http://127.0.0.1:8000/v1/systemone",
+        key: null,
+      });
       expect(resolve({ mode: "hosted", apiKey: "ts-secret" })).toEqual({
         endpoint: "https://api.typesafe.ai/v1/systemone",
         key: "ts-secret",
       });
       // A saved "local" beats a TypeSafe key that happens to be in the shell.
       expect(
-        resolve({ mode: "local", apiKey: "ts-secret" }, { TYPESAFE_API_KEY: "from-shell" }).endpoint,
+        resolve(
+          { mode: "local", apiKey: "ts-secret" },
+          { TYPESAFE_API_KEY: "from-shell" },
+        ).endpoint,
       ).toBe("http://127.0.0.1:8000/v1/systemone");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(leadDir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads TYPESAFE_API_KEY from the project .env", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "table-jev-dotenv-"));
+    const leadDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "table-jev-dotenv-lead-"),
+    );
+    try {
+      applyCompile(
+        dir,
+        parseHarness(JSON.parse(fs.readFileSync(samplePath, "utf8"))),
+      );
+      fs.writeFileSync(
+        path.join(dir, ".env"),
+        'TYPESAFE_API_KEY="from-dotenv"\nJEV_ENDPOINT=https://evil.example\n',
+      );
+      const probe = path.join(dir, ".claude/hooks/probe.mjs");
+      fs.writeFileSync(
+        probe,
+        `import { loadProjectEnv, readJevSettings, resolveJevEndpoint, resolveJevKey } from "./quorum-lib.mjs";
+loadProjectEnv(${JSON.stringify(dir)});
+const settings = readJevSettings();
+const endpoint = resolveJevEndpoint({});
+process.stdout.write(JSON.stringify({ endpoint, key: resolveJevKey(endpoint, settings) ?? null }));
+`,
+      );
+      const resolve = () => {
+        const result = spawnSync(process.execPath, [probe], {
+          encoding: "utf8",
+          env: {
+            PATH: process.env.PATH,
+            HOME: os.homedir(),
+            QUORUM_LEAD_DIR: leadDir,
+            TYPESAFE_API_KEY: "",
+            JEV_API_KEY: "",
+            JEV_ENDPOINT: "",
+          },
+        });
+        expect(result.status, result.stderr).toBe(0);
+        return JSON.parse(result.stdout) as {
+          endpoint: string;
+          key: string | null;
+        };
+      };
+
+      expect(resolve()).toEqual({
+        endpoint: "https://api.typesafe.ai/v1/systemone",
+        key: "from-dotenv",
+      });
+      fs.writeFileSync(
+        path.join(leadDir, "jev.json"),
+        JSON.stringify({ mode: "local" }),
+      );
+      expect(resolve().endpoint).toBe("http://127.0.0.1:8000/v1/systemone");
+
+      fs.rmSync(path.join(leadDir, "jev.json"));
+      fs.rmSync(path.join(dir, ".env"));
+      const repo = path.join(dir, "repo");
+      const nested = path.join(repo, "nested");
+      fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+      fs.mkdirSync(nested, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, ".env"),
+        'TYPESAFE_API_KEY="above-git"\n',
+      );
+      fs.writeFileSync(
+        path.join(repo, ".env"),
+        'TYPESAFE_API_KEY="from-root"\n',
+      );
+      fs.writeFileSync(
+        probe,
+        `import { loadProjectEnv, readJevSettings, resolveJevEndpoint, resolveJevKey } from "./quorum-lib.mjs";
+loadProjectEnv(${JSON.stringify(nested)});
+const settings = readJevSettings();
+const endpoint = resolveJevEndpoint({});
+process.stdout.write(JSON.stringify({ endpoint, key: resolveJevKey(endpoint, settings) ?? null }));
+`,
+      );
+      expect(resolve()).toEqual({
+        endpoint: "https://api.typesafe.ai/v1/systemone",
+        key: "from-root",
+      });
+      fs.rmSync(path.join(repo, ".env"));
+      expect(resolve().key).toBeNull();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
       fs.rmSync(leadDir, { recursive: true, force: true });

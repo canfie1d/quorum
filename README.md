@@ -68,27 +68,11 @@ pnpm dist:desktop    # installer for this machine
 
 The installer lands in `apps/desktop/release`. On macOS that is a `.dmg`: open it and drag Quorum to Applications. A local build is ad-hoc signed, so the first open on another Mac may need a right-click → Open. Windows gets an NSIS setup wizard. Linux gets an AppImage.
 
-The app bundles [jeff](https://github.com/logan-markewich/jeff), the local Jev server, and starts it on `http://127.0.0.1:8000` when that port is free. `pnpm dev:desktop` and `pnpm dist:desktop` download the server and the GLiFormer weights into `apps/desktop/vendor/jeff` first (a few GB, not committed). A server already answering `/healthz` on port 8000 is left alone. Quorum writes a log at the app log path, `jeff.log`.
+## TypeSafe Jev
 
-## Local Jev (open source)
+The roster decider asks TypeSafe Jev (`POST https://api.typesafe.ai/v1/systemone`). Set `TYPESAFE_API_KEY` in the environment or a gitignored `.env`. The app reads that file on startup. The hooks read `.env` from the open project, walking up to the git root, on every prompt. A key you paste in **TypeSafe** is saved per user in `~/.quorum/jev.json` (mode `0600`), never in the project, and is used when the environment has no key. The saved key is only sent to `*.typesafe.ai`, even if a repo pins `jev.endpoint` elsewhere. If no key is available, the hook matches the roster from the injected cards.
 
-The roster decider talks to any server that speaks TypeSafe's System One API (`POST /v1/systemone`). TypeSafe's Jev is closed weights. The desktop app ships a local stand-in at `http://127.0.0.1:8000`. [jeff](https://github.com/logan-markewich/jeff) is that server (CPU / Apple MPS / CUDA). To run it yourself, without the desktop app:
-
-```bash
-git clone https://github.com/logan-markewich/jeff
-cd jeff
-uv sync --extra dev
-uv run hf download knowledgator/gliformer-large-v1 --local-dir models/gliformer-large-v1
-uv run jeff    # http://localhost:8000
-```
-
-The compiled hooks always ask that server. No API key is required for a self-hosted one. Override the target with `JEV_ENDPOINT` / `TYPESAFE_BASE_URL` / `JEV_MODEL`. Setting `TYPESAFE_API_KEY` still points at TypeSafe's hosted Jev. If the local server is down, the hook matches the roster from the injected cards.
-
-### Hosted Jev (TypeSafe)
-
-**Jev** in the top bar switches between local jeff and TypeSafe's hosted Jev. Hosted is more accurate, especially on the "worth the tokens" call, but needs a TypeSafe API key and sends each prompt to TypeSafe. The choice and key are saved per user in `~/.quorum/jev.json` (mode `0600`), never in the project, so a committed `harness.json` can't leak or require a key. The hooks read that file on every prompt. A saved `local` wins over a `TYPESAFE_API_KEY` in the shell. The saved key is only ever sent to `*.typesafe.ai`, even if a repo pins `jev.endpoint` elsewhere. In hosted mode the desktop app doesn't start the bundled jeff.
-
-Precedence: `JEV_ENDPOINT` → `TYPESAFE_BASE_URL` → `harness.jev.endpoint` → saved mode → `TYPESAFE_API_KEY` in env → local.
+Precedence: `JEV_ENDPOINT` → `TYPESAFE_BASE_URL` → `harness.jev.endpoint` → TypeSafe. The key is `TYPESAFE_API_KEY` or `JEV_API_KEY` in the environment or project `.env`, then the key in `~/.quorum/jev.json`.
 
 ## Object model (harness.json)
 

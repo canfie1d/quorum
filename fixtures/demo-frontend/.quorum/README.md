@@ -11,4 +11,4 @@ Optional instructions live in `.quorum/instructions.md`. When that file has text
 
 Runtime events append to `runs.jsonl`.
 
-The roster hooks always ask a System One server at `http://127.0.0.1:8000` (jeff, OpenJev, or anything speaking `POST /v1/systemone`). The Quorum desktop app starts that server. Pin another target with `JEV_ENDPOINT` / `TYPESAFE_BASE_URL` / `JEV_MODEL`. A `TYPESAFE_API_KEY` still selects TypeSafe's hosted Jev.
+The roster hooks always ask a System One server at `http://127.0.0.1:8000` (jeff, OpenJev, or anything speaking `POST /v1/systemone`). The Quorum desktop app starts that server. Pin another target with `JEV_ENDPOINT` / `TYPESAFE_BASE_URL` / `JEV_MODEL`. A `TYPESAFE_API_KEY` in the environment or a gitignored `.env` still selects TypeSafe's hosted Jev.

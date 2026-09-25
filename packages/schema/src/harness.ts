@@ -64,10 +64,10 @@ export const PermissionsSchema = z.object({
 export type Permissions = z.infer<typeof PermissionsSchema>;
 
 /**
- * Roster decider. The compiled hooks always ask a System One server —
- * open-source jeff on localhost:8000 by default, or TypeSafe if
- * TYPESAFE_API_KEY is set. `enabled` is ignored. `endpoint` and `model` pin
- * the target; JEV_ENDPOINT / TYPESAFE_BASE_URL / JEV_MODEL override at runtime.
+ * Roster decider. The compiled hooks ask TypeSafe Jev. `enabled` is ignored.
+ * `endpoint` and `model` pin the target; JEV_ENDPOINT / TYPESAFE_BASE_URL /
+ * JEV_MODEL override at runtime. The key is TYPESAFE_API_KEY, JEV_API_KEY, or
+ * the key saved in the Quorum app.
  * Floors set how sure the model must be that a seat matches before it can spawn.
  * There is no numeric spawn cap: Jev then decides whether that seat's token
  * cost is worth the risk of poor work if they sit the prompt out.

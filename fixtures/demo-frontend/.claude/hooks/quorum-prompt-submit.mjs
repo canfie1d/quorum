@@ -6,6 +6,7 @@ import {
   findQuorumRoot,
   loadAgentSeats,
   loadHarness,
+  loadProjectEnv,
   readInstructions,
   readStdin,
   writeJevCache,
@@ -19,6 +20,7 @@ if (!root) {
   writeJson({ continue: true });
   process.exit(0);
 }
+loadProjectEnv(root);
 const harness = loadHarness(root);
 const seats = loadAgentSeats(root);
 const prompt = payload.prompt || "";

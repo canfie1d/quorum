@@ -464,7 +464,7 @@ export function App() {
           </button>
           {jev ? (
             <button type="button" className="text-btn" onClick={() => setJevOpen(true)}>
-              Jev: {jev.mode === "hosted" ? "Hosted" : "Local"}
+              {jev.hasKey ? "TypeSafe" : "Add TypeSafe key"}
             </button>
           ) : null}
           <span

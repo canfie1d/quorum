@@ -188,7 +188,6 @@ export function isProtocolMiss(args) {
 }
 
 const DEFAULT_CLOUD_JEV_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
-const DEFAULT_LOCAL_JEV_ENDPOINT = "http://127.0.0.1:8000/v1/systemone";
 const DEFAULT_JEV_MODEL = "jev-latest";
 const JEV_CACHE_REL = [".quorum", "last-jev.json"];
 
@@ -198,29 +197,70 @@ export function joinSystemOneUrl(base) {
   return /\\/v1\\/systemone$/i.test(trimmed) ? trimmed : trimmed + "/v1/systemone";
 }
 
-/** Per-user Jev choice saved by the Quorum app. Mirrors apps/cli/src/jev-settings.ts. */
+/**
+ * Fill TYPESAFE_API_KEY / JEV_API_KEY from the nearest .env, walking up from
+ * the project and stopping at the git root. Does not override the shell, and
+ * does not read other variables, so a repo .env can't redirect the endpoint.
+ * Mirrors apps/cli/src/env-file.ts.
+ */
+export function loadProjectEnv(root) {
+  if (!root) return;
+  let dir = path.resolve(root);
+  for (let i = 0; i < 20; i++) {
+    applyProjectEnvFile(path.join(dir, ".env"));
+    if (String(process.env.TYPESAFE_API_KEY || process.env.JEV_API_KEY || "").trim()) return;
+    if (fs.existsSync(path.join(dir, ".git"))) return;
+    const parent = path.dirname(dir);
+    if (parent === dir) return;
+    dir = parent;
+  }
+}
+
+function applyProjectEnvFile(file) {
+  if (!fs.existsSync(file)) return;
+  let text = "";
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch {
+    return;
+  }
+  for (const rawLine of text.split(/\\r?\\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    let key = line.slice(0, eq).trim();
+    if (key.startsWith("export ")) key = key.slice("export ".length).trim();
+    if (key !== "TYPESAFE_API_KEY" && key !== "JEV_API_KEY") continue;
+    if (String(process.env[key] || "").trim()) continue;
+    let value = line.slice(eq + 1).trim();
+    if (value.length >= 2) {
+      const quote = value[0];
+      if ((quote === '"' || quote === "'") && value.endsWith(quote)) value = value.slice(1, -1);
+    }
+    if (value) process.env[key] = value;
+  }
+}
+
+/** TypeSafe key saved by the Quorum app. Mirrors apps/cli/src/jev-settings.ts. */
 export function readJevSettings() {
   const override = String(process.env.QUORUM_LEAD_DIR || "").trim();
   const dir = override ? path.resolve(override) : path.join(os.homedir(), ".quorum");
   try {
     const parsed = JSON.parse(fs.readFileSync(path.join(dir, "jev.json"), "utf8"));
     const apiKey = typeof parsed.apiKey === "string" && parsed.apiKey.trim() ? parsed.apiKey.trim() : undefined;
-    return { mode: parsed.mode === "hosted" ? "hosted" : "local", apiKey };
+    return apiKey ? { apiKey } : {};
   } catch {
     return {};
   }
 }
 
-export function resolveJevEndpoint(harness, settings) {
-  const saved = settings || {};
+export function resolveJevEndpoint(harness) {
   if (process.env.JEV_ENDPOINT) return joinSystemOneUrl(process.env.JEV_ENDPOINT);
   if (process.env.TYPESAFE_BASE_URL) return joinSystemOneUrl(process.env.TYPESAFE_BASE_URL);
   const fromHarness = harness && harness.jev && harness.jev.endpoint;
   if (fromHarness) return joinSystemOneUrl(fromHarness);
-  if (saved.mode === "hosted") return DEFAULT_CLOUD_JEV_ENDPOINT;
-  if (saved.mode === "local") return DEFAULT_LOCAL_JEV_ENDPOINT;
-  if (process.env.TYPESAFE_API_KEY) return DEFAULT_CLOUD_JEV_ENDPOINT;
-  return DEFAULT_LOCAL_JEV_ENDPOINT;
+  return DEFAULT_CLOUD_JEV_ENDPOINT;
 }
 
 /**
@@ -274,8 +314,8 @@ export function readJevCache(root) {
 }
 
 /**
- * Ask a System One server (open-source jeff/OpenJev, or TypeSafe Jev) to match every
- * seated coworker against this prompt: one Choice question for smalltalk vs work, one
+ * Ask TypeSafe Jev to match every seated coworker against this prompt:
+ * one Choice question for smalltalk vs work, one
  * Noul per seat asking whether whenToConsider matches. Returns null on any failure
  * (missing cloud key, timeout, bad response) so the caller falls back to the team lead
  * matching the roster from the injected cards, same as before Jev existed.
@@ -283,7 +323,7 @@ export function readJevCache(root) {
 export async function callJev(harness, prompt, opts) {
   const options = opts || {};
   const settings = options.settings || readJevSettings();
-  const endpoint = resolveJevEndpoint(harness, settings);
+  const endpoint = resolveJevEndpoint(harness);
   const apiKey = resolveJevKey(endpoint, settings);
   const model = resolveJevModel(harness);
   const seats = options.seats || harness.seats || [];
@@ -642,6 +682,7 @@ import {
   findQuorumRoot,
   loadAgentSeats,
   loadHarness,
+  loadProjectEnv,
   readInstructions,
   readStdin,
   writeJevCache,
@@ -655,6 +696,7 @@ if (!root) {
   writeJson({ continue: true });
   process.exit(0);
 }
+loadProjectEnv(root);
 const harness = loadHarness(root);
 const seats = loadAgentSeats(root);
 const prompt = payload.prompt || "";

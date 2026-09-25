@@ -6,11 +6,9 @@
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
-    "vendor:jev": "node scripts/vendor-jeff.mjs",
     "bundle": "esbuild src/main.ts --bundle --platform=node --format=esm --outfile=dist/main.js --external:electron",
-    "dev": "pnpm vendor:jev && pnpm --filter @quorum/web build && pnpm bundle && electron .",
-    "dist": "pnpm vendor:jev && pnpm --filter @quorum/web build && pnpm bundle && electron-builder",
-    "test": "pnpm --filter @quorum/cli exec tsx --test ../desktop/src/jev.test.ts",
+    "dev": "pnpm --filter @quorum/web build && pnpm bundle && electron .",
+    "dist": "pnpm --filter @quorum/web build && pnpm bundle && electron-builder",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
@@ -36,10 +34,6 @@
       {
         "from": "../web/dist",
         "to": "web"
-      },
-      {
-        "from": "vendor/jeff",
-        "to": "jeff"
       }
     ],
     "mac": {

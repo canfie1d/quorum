@@ -4,9 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PickDirectoryResult } from "../../cli/src/pick-directory.ts";
-import { readJevSettings, type JevMode } from "../../cli/src/jev-settings.ts";
+import { loadJevEnv } from "../../cli/src/env-file.ts";
 import { startServer } from "../../cli/src/server.ts";
-import { bundledJeffRoot, startBundledJev, type StartedJev } from "./jev.ts";
 
 const APP_NAME = "Quorum";
 
@@ -38,66 +37,23 @@ async function chooseProjectFolder(defaultPath?: string): Promise<PickDirectoryR
 }
 
 let closeServer: (() => void) | undefined;
-let stopJev: (() => void) | undefined;
 let windowRef: BrowserWindow | undefined;
-
-function jeffRoot(): string {
-  return bundledJeffRoot({
-    isPackaged: app.isPackaged,
-    resourcesPath: process.resourcesPath,
-    moduleDir: path.dirname(fileURLToPath(import.meta.url)),
-  });
-}
-
-let localJev: Promise<StartedJev> | undefined;
-
-function startLocalJev(): Promise<StartedJev> {
-  localJev ??= startBundledJev({
-    root: jeffRoot(),
-    logFile: path.join(app.getPath("logs"), "jeff.log"),
-  }).then((jev) => {
-    stopJev = jev.stop;
-    return jev;
-  });
-  return localJev;
-}
-
-/** Hosted Jev does not need the bundled jeff, so it frees its memory. */
-async function applyJevMode(mode: JevMode): Promise<void> {
-  if (mode === "local") {
-    await startLocalJev();
-    return;
-  }
-  const running = localJev;
-  localJev = undefined;
-  stopJev = undefined;
-  // ponytail: SIGTERM does not wait for exit. Switching straight back to local
-  // can see the old process on /healthz, reuse it, and lose it a moment later.
-  if (running) (await running).stop();
-}
 
 async function openQuorum(): Promise<void> {
   const staticRoot = canvasDir();
   if (!fs.existsSync(path.join(staticRoot, "index.html"))) {
     throw new Error("Quorum is missing its interface files.");
   }
-  const jevPromise = readJevSettings().mode === "local" ? startLocalJev() : Promise.resolve(null);
+  loadJevEnv();
   const started = await startServer({
     root: "",
     port: 0,
     staticRoot,
     pickDirectory: chooseProjectFolder,
-    onJevModeChange: applyJevMode,
   });
   closeServer = started.close;
-  const jev = await jevPromise;
   const url = `http://127.0.0.1:${started.port}`;
-  if (!app.isPackaged) {
-    console.log(`Quorum ${url}`);
-    if (!jev) console.log("Jev: hosted (TypeSafe). Bundled jeff not started.");
-    if (jev?.status === "started") console.log("Jev http://127.0.0.1:8000");
-    if (jev?.status === "missing") console.log("Bundled Jev is not in this build.");
-  }
+  if (!app.isPackaged) console.log(`Quorum ${url}`);
 
   const win = new BrowserWindow({
     width: 1280,
@@ -147,7 +103,6 @@ if (!gotLock) {
     win.focus();
   });
   app.on("before-quit", () => {
-    stopJev?.();
     closeServer?.();
   });
   app.on("window-all-closed", () => {

@@ -31,7 +31,7 @@ import { rememberTeamLead } from "./team-lead.js";
 import { checkTableLoad } from "./load.js";
 import { runInterviewAgent, type InterviewAgentRun } from "./interview-agent.js";
 import { pickDirectory, type PickDirectoryResult } from "./pick-directory.js";
-import { JevSettingsError, updateJevSettings, viewJevSettings, type JevMode } from "./jev-settings.js";
+import { updateJevSettings, viewJevSettings } from "./jev-settings.js";
 import { projectSnapshot } from "./snapshot.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -45,8 +45,6 @@ export type ServerOptions = {
   runInterviewAgent?: InterviewAgentRun;
   /** Built canvas directory. Defaults to apps/web/dist next to this package. */
   staticRoot?: string;
-  /** Desktop starts or stops the bundled jeff when the user switches Jev. */
-  onJevModeChange?: (mode: JevMode) => void | Promise<void>;
 };
 
 function isLoopback(hostname: string): boolean {
@@ -107,19 +105,14 @@ export function createApp(state: ServerState, options: ServerOptions = {}) {
   });
 
   app.put("/api/jev", async (c) => {
-    const body = (await c.req.json<{ mode?: string; apiKey?: string | null }>().catch(() => ({}))) as {
-      mode?: string;
+    const body = (await c.req.json<{ apiKey?: string | null }>().catch(() => ({}))) as {
       apiKey?: string | null;
     };
-    if (body.mode !== "local" && body.mode !== "hosted") return c.json({ error: "mode must be local or hosted" }, 400);
-    try {
-      const saved = updateJevSettings({ mode: body.mode, apiKey: body.apiKey });
-      await options.onJevModeChange?.(saved.mode);
-      return c.json(viewJevSettings(saved));
-    } catch (err) {
-      if (err instanceof JevSettingsError) return c.json({ error: err.message }, 400);
-      throw err;
+    if (body.apiKey != null && typeof body.apiKey !== "string") {
+      return c.json({ error: "apiKey must be a string or null" }, 400);
     }
+    const saved = updateJevSettings({ apiKey: body.apiKey });
+    return c.json(viewJevSettings(saved));
   });
 
   app.get("/api/project", (c) => {
@@ -435,7 +428,6 @@ export type StartServerOptions = {
   port: number;
   staticRoot?: string;
   pickDirectory?: ServerOptions["pickDirectory"];
-  onJevModeChange?: ServerOptions["onJevModeChange"];
 };
 
 export function startServer(opts: StartServerOptions): Promise<{ port: number; root: string; close: () => void }> {
@@ -443,7 +435,6 @@ export function startServer(opts: StartServerOptions): Promise<{ port: number; r
   const app = createApp(state, {
     staticRoot: opts.staticRoot,
     pickDirectory: opts.pickDirectory,
-    onJevModeChange: opts.onJevModeChange,
   });
   return new Promise((resolve, reject) => {
     const server = serve(

@@ -1,9 +1,23 @@
-import { TABLE_CONSULT_BEGIN, TABLE_CONSULT_END, type PromptClass } from "./harness.js";
+import {
+  TABLE_CONSULT_BEGIN,
+  TABLE_CONSULT_END,
+  type PromptClass,
+} from "./harness.js";
 
 export type ConsultLine =
   | { kind: "class"; value: PromptClass }
-  | { kind: "seat"; seatId: string; outcome: "used" | "skipped"; reason?: string }
-  | { kind: "ghost"; name: string; outcome: "used" | "skipped"; reason?: string };
+  | {
+      kind: "seat";
+      seatId: string;
+      outcome: "used" | "skipped";
+      reason?: string;
+    }
+  | {
+      kind: "ghost";
+      name: string;
+      outcome: "used" | "skipped";
+      reason?: string;
+    };
 
 export type ParsedTrailer = {
   class?: PromptClass;
@@ -83,7 +97,7 @@ You are the team lead at this table. Answer as the team lead. Teammates are suba
    Weight stronglyConsider means skipping requires a concrete reason (e.g. "no UI"). "Forgot" is not a reason.
    Personal non-negotiables on the team lead are routing weight, not extra seats.
 
-3. Spawn matching custom agents (files in .claude/agents) and/or ad-hoc specialists (ghosts). There is no numeric spawn cap. When a Jev decision is present, follow its spawn and skip lines. When it is not, bring a matching seat in only when the risk of poor work without them outweighs the token cost of a run; otherwise skip with reason "not worth the tokens". Do not drop a matching seat silently. Ghosts are not Table seats — do not persist them.
+3. Spawn matching custom agents (files in .claude/agents) and/or ad-hoc specialists (ghosts). There is no numeric spawn cap. Whether a matching seat should be included — the risk of poor work if they sit out, against the token cost of a run — is Jev's call. When a Jev decision is present, follow its spawn and skip lines. When it is not, spawn each seat whose whenToConsider matches. Do not drop a matching seat silently. Ghosts are not Table seats — do not persist them.
 
 4. Synthesize the answer as the team lead. Do not mention this protocol unless asked.
 

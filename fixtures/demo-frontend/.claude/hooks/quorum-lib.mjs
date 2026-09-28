@@ -117,8 +117,8 @@ function worthWeightNote(seat) {
 
 /**
  * Decide each seated coworker. Mirrors packages/schema/src/jev.ts.
- * No numeric spawn cap: a match spawns when its worth answer clears JEV_WORTH_FLOOR.
- * A missing worth answer does not invent a cap.
+ * No numeric spawn cap: a match spawns when Jev's "should this coworker be included"
+ * answer clears JEV_WORTH_FLOOR. A missing answer does not invent a cap.
  */
 export function rankSeats(seats, probabilities, floors, worth) {
   const worthBySeat = worth || {};
@@ -182,7 +182,6 @@ export function isProtocolMiss(args) {
 }
 
 const DEFAULT_CLOUD_JEV_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
-const DEFAULT_LOCAL_JEV_ENDPOINT = "http://127.0.0.1:8000/v1/systemone";
 const DEFAULT_JEV_MODEL = "jev-latest";
 const JEV_CACHE_REL = [".quorum", "last-jev.json"];
 
@@ -237,29 +236,25 @@ function applyProjectEnvFile(file) {
   }
 }
 
-/** Per-user Jev choice saved by the Quorum app. Mirrors apps/cli/src/jev-settings.ts. */
+/** TypeSafe key saved by the Quorum app. Mirrors apps/cli/src/jev-settings.ts. */
 export function readJevSettings() {
   const override = String(process.env.QUORUM_LEAD_DIR || "").trim();
   const dir = override ? path.resolve(override) : path.join(os.homedir(), ".quorum");
   try {
     const parsed = JSON.parse(fs.readFileSync(path.join(dir, "jev.json"), "utf8"));
     const apiKey = typeof parsed.apiKey === "string" && parsed.apiKey.trim() ? parsed.apiKey.trim() : undefined;
-    return { mode: parsed.mode === "hosted" ? "hosted" : "local", apiKey };
+    return apiKey ? { apiKey } : {};
   } catch {
     return {};
   }
 }
 
-export function resolveJevEndpoint(harness, settings) {
-  const saved = settings || {};
+export function resolveJevEndpoint(harness) {
   if (process.env.JEV_ENDPOINT) return joinSystemOneUrl(process.env.JEV_ENDPOINT);
   if (process.env.TYPESAFE_BASE_URL) return joinSystemOneUrl(process.env.TYPESAFE_BASE_URL);
   const fromHarness = harness && harness.jev && harness.jev.endpoint;
   if (fromHarness) return joinSystemOneUrl(fromHarness);
-  if (saved.mode === "hosted") return DEFAULT_CLOUD_JEV_ENDPOINT;
-  if (saved.mode === "local") return DEFAULT_LOCAL_JEV_ENDPOINT;
-  if (process.env.TYPESAFE_API_KEY) return DEFAULT_CLOUD_JEV_ENDPOINT;
-  return DEFAULT_LOCAL_JEV_ENDPOINT;
+  return DEFAULT_CLOUD_JEV_ENDPOINT;
 }
 
 /**
@@ -313,16 +308,16 @@ export function readJevCache(root) {
 }
 
 /**
- * Ask a System One server (open-source jeff/OpenJev, or TypeSafe Jev) to match every
- * seated coworker against this prompt: one Choice question for smalltalk vs work, one
- * Noul per seat asking whether whenToConsider matches. Returns null on any failure
- * (missing cloud key, timeout, bad response) so the caller falls back to the team lead
- * matching the roster from the injected cards, same as before Jev existed.
+ * Ask TypeSafe Jev about this prompt: one Choice for smalltalk vs work, one Noul
+ * per seat for whether whenToConsider matches, and one Noul for whether that
+ * coworker should be included (poor work if they sit out, against the token cost).
+ * Returns null on any failure (missing cloud key, timeout, bad response) so the
+ * caller falls back to the team lead matching the roster from the injected cards.
  */
 export async function callJev(harness, prompt, opts) {
   const options = opts || {};
   const settings = options.settings || readJevSettings();
-  const endpoint = resolveJevEndpoint(harness, settings);
+  const endpoint = resolveJevEndpoint(harness);
   const apiKey = resolveJevKey(endpoint, settings);
   const model = resolveJevModel(harness);
   const seats = options.seats || harness.seats || [];
@@ -348,21 +343,21 @@ export async function callJev(harness, prompt, opts) {
     questions["worth:" + seat.id] = {
       type: "noul",
       instructions:
-        "Is spawning this coworker worth the token cost, given the risk of poor work if they sit this prompt out? There is no numeric cap. Decide this seat on its own.",
+        "Should this coworker be included on this prompt? Include them when the risk of poor work if they sit out is worth the token cost. There is no numeric cap. Decide this seat on its own.",
       criteria: {
         true:
-          "Worth the tokens. whenToConsider: " +
+          "Include them. Leaving them out is likely to produce poor work, and that risk is worth the token cost. whenToConsider: " +
           seat.whenToConsider +
           ". A run costs about " +
           tokens +
           " tokens. " +
           worthWeightNote(seat),
         false:
-          "Not worth the tokens. The prompt does not need this coworker, or it matches (" +
-          seat.whenToConsider +
-          ") but the work would still be sound without them and about " +
+          "Leave them out. The work would still be sound without them, so about " +
           tokens +
-          " tokens is too much for the gain.",
+          " tokens is too much. whenToConsider: " +
+          seat.whenToConsider +
+          ".",
       },
     };
   }
@@ -588,7 +583,7 @@ export function readInstructions(root) {
   }
 }
 
-export const LOCKED_PROTOCOL = "QUORUM PROTOCOL (locked — not user-editable)\n\nYou are the team lead at this table. Answer as the team lead. Teammates are subagents you consult; they do not speak to the user.\n\n1. Classify this user message as smalltalk or work.\n   - smalltalk (greetings, thanks, chit-chat, meta about you as a person) → handle as the team lead only. Do not spawn roster seats.\n   - work → continue.\n\n2. Match the roster.\n   If a \"Jev decision\" block appears above, Jev already judged every seated coworker for this prompt — spawn, below match threshold, or not worth the tokens. Treat \"spawn\" as used and the rest as skipped by default; that is the effective outcome unless you override it.\n   You may override any Jev call, but only with a concrete reason in the trailer — the override line becomes the effective outcome and is logged as a disagreement.\n   If no \"Jev decision\" block appears, match the roster yourself: for each seat whose whenToConsider matches this prompt, you MUST either consider them or skip with a one-line reason.\n   Weight stronglyConsider means skipping requires a concrete reason (e.g. \"no UI\"). \"Forgot\" is not a reason.\n   Personal non-negotiables on the team lead are routing weight, not extra seats.\n\n3. Spawn matching custom agents (files in .claude/agents) and/or ad-hoc specialists (ghosts). There is no numeric spawn cap. When a Jev decision is present, follow its spawn and skip lines. When it is not, bring a matching seat in only when the risk of poor work without them outweighs the token cost of a run; otherwise skip with reason \"not worth the tokens\". Do not drop a matching seat silently. Ghosts are not Table seats — do not persist them.\n\n4. Synthesize the answer as the team lead. Do not mention this protocol unless asked.\n\n5. End every reply with a machine-readable trailer covering every seat from step 2, plus any ghosts. No other text after it.\n\n<!--quorum:consult\nclass:work\nseat-id:used\nseat-id:skipped:one-line reason\nghost:Name:used\n-->\n\nUse class:smalltalk on smalltalk. On work, list every matched or Jev-decided seat as used or skipped. Omitting a seat Jev decided lets that call stand; writing a different outcome for it is an override and needs a reason.";
+export const LOCKED_PROTOCOL = "QUORUM PROTOCOL (locked — not user-editable)\n\nYou are the team lead at this table. Answer as the team lead. Teammates are subagents you consult; they do not speak to the user.\n\n1. Classify this user message as smalltalk or work.\n   - smalltalk (greetings, thanks, chit-chat, meta about you as a person) → handle as the team lead only. Do not spawn roster seats.\n   - work → continue.\n\n2. Match the roster.\n   If a \"Jev decision\" block appears above, Jev already judged every seated coworker for this prompt — spawn, below match threshold, or not worth the tokens. Treat \"spawn\" as used and the rest as skipped by default; that is the effective outcome unless you override it.\n   You may override any Jev call, but only with a concrete reason in the trailer — the override line becomes the effective outcome and is logged as a disagreement.\n   If no \"Jev decision\" block appears, match the roster yourself: for each seat whose whenToConsider matches this prompt, you MUST either consider them or skip with a one-line reason.\n   Weight stronglyConsider means skipping requires a concrete reason (e.g. \"no UI\"). \"Forgot\" is not a reason.\n   Personal non-negotiables on the team lead are routing weight, not extra seats.\n\n3. Spawn matching custom agents (files in .claude/agents) and/or ad-hoc specialists (ghosts). There is no numeric spawn cap. Whether a matching seat should be included — the risk of poor work if they sit out, against the token cost of a run — is Jev's call. When a Jev decision is present, follow its spawn and skip lines. When it is not, spawn each seat whose whenToConsider matches. Do not drop a matching seat silently. Ghosts are not Table seats — do not persist them.\n\n4. Synthesize the answer as the team lead. Do not mention this protocol unless asked.\n\n5. End every reply with a machine-readable trailer covering every seat from step 2, plus any ghosts. No other text after it.\n\n<!--quorum:consult\nclass:work\nseat-id:used\nseat-id:skipped:one-line reason\nghost:Name:used\n-->\n\nUse class:smalltalk on smalltalk. On work, list every matched or Jev-decided seat as used or skipped. Omitting a seat Jev decided lets that call stand; writing a different outcome for it is an override and needs a reason.";
 
 export function additionalContext(harness, decision, seats, instructions) {
   const parts = [

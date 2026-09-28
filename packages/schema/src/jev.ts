@@ -1,10 +1,14 @@
 import type { PromptClass, Seat } from "./harness.js";
 import type { ConsultLine } from "./protocol.js";
-import type { ConsultOutcome, JevSeatDecision, JevSeatOutcome } from "./runs.js";
+import type {
+  ConsultOutcome,
+  JevSeatDecision,
+  JevSeatOutcome,
+} from "./runs.js";
 
 /** Quorum's roster decider policy. Pure functions — no network, mirrored as plain JS in the compiled hooks. */
 
-/** A matching seat spawns when Jev's "worth the tokens" probability is at least this. */
+/** A matching seat spawns when Jev's "should this coworker be included" probability is at least this. */
 export const JEV_WORTH_FLOOR = 0.5;
 export const DEFAULT_CONSIDER_FLOOR = 0.55;
 export const DEFAULT_STRONGLY_CONSIDER_FLOOR = 0.35;
@@ -24,16 +28,18 @@ export type JevDecision = {
 };
 
 export function floorForSeat(seat: Seat, floors: JevFloors): number {
-  return seat.weight === "stronglyConsider" ? floors.stronglyConsiderFloor : floors.considerFloor;
+  return seat.weight === "stronglyConsider" ?
+      floors.stronglyConsiderFloor
+    : floors.considerFloor;
 }
 
 /**
  * Decide each seated coworker. There is no numeric spawn cap.
  *
  * Seats below their match floor skip with "below match threshold". Seats above
- * the floor spawn only when Jev says the token cost is worth the risk of poor
- * work if they sit out (`worth` ≥ `JEV_WORTH_FLOOR`). A missing worth answer
- * does not invent a cap — the seat spawns. Every seated coworker gets a line.
+ * the floor spawn only when Jev says the coworker should be included: the risk
+ * of poor work if they sit out is worth the token cost (`worth` ≥ `JEV_WORTH_FLOOR`).
+ * A missing worth answer does not invent a cap — the seat spawns. Every seated coworker gets a line.
  */
 export function rankSeats(
   seats: Seat[],
@@ -44,11 +50,21 @@ export function rankSeats(
   return seats.map((seat) => {
     const p = probabilities[seat.id] ?? 0;
     if (p < floorForSeat(seat, floors)) {
-      return { seatId: seat.id, p, outcome: "skip" as const, reason: "below match threshold" };
+      return {
+        seatId: seat.id,
+        p,
+        outcome: "skip" as const,
+        reason: "below match threshold",
+      };
     }
     const worthP = worth[seat.id];
     if (worthP != null && worthP < JEV_WORTH_FLOOR) {
-      return { seatId: seat.id, p, outcome: "skip" as const, reason: "not worth the tokens" };
+      return {
+        seatId: seat.id,
+        p,
+        outcome: "skip" as const,
+        reason: "not worth the tokens",
+      };
     }
     return { seatId: seat.id, p, outcome: "spawn" as const };
   });
@@ -90,9 +106,16 @@ export function mergeDecisionWithTrailer(
   decision: JevDecision | null | undefined,
   trailerLines: ConsultLine[],
 ): MergedConsult {
-  const trailerBySeat = new Map<string, { outcome: ConsultOutcome; reason?: string }>();
+  const trailerBySeat = new Map<
+    string,
+    { outcome: ConsultOutcome; reason?: string }
+  >();
   for (const line of trailerLines) {
-    if (line.kind === "seat") trailerBySeat.set(line.seatId, { outcome: line.outcome, reason: line.reason });
+    if (line.kind === "seat")
+      trailerBySeat.set(line.seatId, {
+        outcome: line.outcome,
+        reason: line.reason,
+      });
   }
 
   const effective: EffectiveConsult[] = [];
@@ -104,8 +127,17 @@ export function mergeDecisionWithTrailer(
     const jevOutcome = jevOutcomeToConsult(seat.outcome);
     const trailer = trailerBySeat.get(seat.seatId);
     if (trailer && trailer.outcome !== jevOutcome) {
-      overrides.push({ seatId: seat.seatId, from: jevOutcome, to: trailer.outcome });
-      effective.push({ seatId: seat.seatId, outcome: trailer.outcome, reason: trailer.reason, source: "trailer" });
+      overrides.push({
+        seatId: seat.seatId,
+        from: jevOutcome,
+        to: trailer.outcome,
+      });
+      effective.push({
+        seatId: seat.seatId,
+        outcome: trailer.outcome,
+        reason: trailer.reason,
+        source: "trailer",
+      });
     } else if (trailer) {
       effective.push({
         seatId: seat.seatId,
@@ -114,13 +146,23 @@ export function mergeDecisionWithTrailer(
         source: "trailer",
       });
     } else {
-      effective.push({ seatId: seat.seatId, outcome: jevOutcome, reason: seat.reason, source: "jev" });
+      effective.push({
+        seatId: seat.seatId,
+        outcome: jevOutcome,
+        reason: seat.reason,
+        source: "jev",
+      });
     }
   }
 
   for (const [seatId, trailer] of trailerBySeat) {
     if (seen.has(seatId)) continue;
-    effective.push({ seatId, outcome: trailer.outcome, reason: trailer.reason, source: "trailer" });
+    effective.push({
+      seatId,
+      outcome: trailer.outcome,
+      reason: trailer.reason,
+      source: "trailer",
+    });
   }
 
   return { effective, overrides };

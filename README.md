@@ -92,7 +92,7 @@ On every user prompt the hook reads `.claude/agents/*.md` and injects instructio
 
 1. Classify smalltalk vs work. Smalltalk → team lead only.
 2. Work → match roster. Skip allowed with a one-line reason.
-3. Spawn matching custom agents and/or ad-hoc ghosts. No numeric spawn cap: weigh each seat's token cost against the risk of poor work if they sit out.
+3. Spawn matching custom agents and/or ad-hoc ghosts. No numeric spawn cap. Jev decides whether each matching seat should be included, weighing token cost against the risk of poor work if they sit out. Without a Jev decision, spawn each match.
 4. Answer as the team lead. End work replies with:
 
 ```text

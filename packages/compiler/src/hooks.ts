@@ -123,8 +123,8 @@ function worthWeightNote(seat) {
 
 /**
  * Decide each seated coworker. Mirrors packages/schema/src/jev.ts.
- * No numeric spawn cap: a match spawns when its worth answer clears JEV_WORTH_FLOOR.
- * A missing worth answer does not invent a cap.
+ * No numeric spawn cap: a match spawns when Jev's "should this coworker be included"
+ * answer clears JEV_WORTH_FLOOR. A missing answer does not invent a cap.
  */
 export function rankSeats(seats, probabilities, floors, worth) {
   const worthBySeat = worth || {};
@@ -314,11 +314,11 @@ export function readJevCache(root) {
 }
 
 /**
- * Ask TypeSafe Jev to match every seated coworker against this prompt:
- * one Choice question for smalltalk vs work, one
- * Noul per seat asking whether whenToConsider matches. Returns null on any failure
- * (missing cloud key, timeout, bad response) so the caller falls back to the team lead
- * matching the roster from the injected cards, same as before Jev existed.
+ * Ask TypeSafe Jev about this prompt: one Choice for smalltalk vs work, one Noul
+ * per seat for whether whenToConsider matches, and one Noul for whether that
+ * coworker should be included (poor work if they sit out, against the token cost).
+ * Returns null on any failure (missing cloud key, timeout, bad response) so the
+ * caller falls back to the team lead matching the roster from the injected cards.
  */
 export async function callJev(harness, prompt, opts) {
   const options = opts || {};
@@ -349,21 +349,21 @@ export async function callJev(harness, prompt, opts) {
     questions["worth:" + seat.id] = {
       type: "noul",
       instructions:
-        "Is spawning this coworker worth the token cost, given the risk of poor work if they sit this prompt out? There is no numeric cap. Decide this seat on its own.",
+        "Should this coworker be included on this prompt? Include them when the risk of poor work if they sit out is worth the token cost. There is no numeric cap. Decide this seat on its own.",
       criteria: {
         true:
-          "Worth the tokens. whenToConsider: " +
+          "Include them. Leaving them out is likely to produce poor work, and that risk is worth the token cost. whenToConsider: " +
           seat.whenToConsider +
           ". A run costs about " +
           tokens +
           " tokens. " +
           worthWeightNote(seat),
         false:
-          "Not worth the tokens. The prompt does not need this coworker, or it matches (" +
-          seat.whenToConsider +
-          ") but the work would still be sound without them and about " +
+          "Leave them out. The work would still be sound without them, so about " +
           tokens +
-          " tokens is too much for the gain.",
+          " tokens is too much. whenToConsider: " +
+          seat.whenToConsider +
+          ".",
       },
     };
   }

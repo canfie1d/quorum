@@ -69,8 +69,8 @@ export type Permissions = z.infer<typeof PermissionsSchema>;
  * JEV_MODEL override at runtime. The key is TYPESAFE_API_KEY, JEV_API_KEY, or
  * the key saved in the Quorum app.
  * Floors set how sure the model must be that a seat matches before it can spawn.
- * There is no numeric spawn cap: Jev then decides whether that seat's token
- * cost is worth the risk of poor work if they sit the prompt out.
+ * There is no numeric spawn cap: Jev then decides whether that seat should be
+ * included, weighing token cost against the risk of poor work if they sit out.
  */
 export const JevConfigSchema = z.object({
   enabled: z.boolean().default(false),
@@ -218,7 +218,8 @@ export function harnessHasChip(harness: Harness, chipId: string): boolean {
   return harness.seats.some((s) => seatChipIds(s).includes(chipId));
 }
 
-export const TABLE_BLOCK_BEGIN = "<!-- BEGIN QUORUM GENERATED — do not edit by hand. Source: .claude/agents/ -->";
+export const TABLE_BLOCK_BEGIN =
+  "<!-- BEGIN QUORUM GENERATED — do not edit by hand. Source: .claude/agents/ -->";
 export const TABLE_BLOCK_END = "<!-- END QUORUM GENERATED -->";
 export const TABLE_CONSULT_BEGIN = "<!--quorum:consult";
 export const TABLE_CONSULT_END = "-->";

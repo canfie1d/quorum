@@ -176,9 +176,9 @@ export function Splash({ onClose }: SplashProps) {
               rx="5"
             />
             {beat === 1 ?
-              <g className="splash-page" transform="rotate(-8 118 74)">
-                <path d="M108 64h12l6 6v16h-18z" />
-                <path d="M120 64v6h6" />
+              <g className="splash-page" transform="rotate(-8 82 74)">
+                <path d="M72 64h12l6 6v16h-18z" />
+                <path d="M84 64v6h6" />
               </g>
             : null}
             {SEATS.map((seat) => (
@@ -204,7 +204,7 @@ export function Splash({ onClose }: SplashProps) {
             <span
               className="splash-label"
               data-place="below"
-              style={{ left: "60%", top: "66%" }}
+              style={{ left: "41%", top: "66%" }}
             >
               Instructions
               <em>Optional</em>

@@ -82,9 +82,11 @@ describe("runtime hooks", () => {
         criteria?: { true?: string };
       };
       expect(worth?.type).toBe("noul");
+      expect(worth?.instructions).toMatch(/included/);
       expect(worth?.instructions).toMatch(/token cost/);
       expect(worth?.instructions).toMatch(/poor work/);
-      expect(worth?.criteria?.true).toMatch(/tokens/);
+      expect(worth?.criteria?.true).toMatch(/Include them/);
+      expect(worth?.criteria?.false).toMatch(/Leave them out/);
       return {
         model: "gliformer-large-v1",
         answers: {
@@ -296,20 +298,19 @@ process.stdout.write(JSON.stringify({ endpoint, key: resolveJevKey(endpoint, set
       };
 
       expect(resolve(null)).toEqual({
-        endpoint: "http://127.0.0.1:8000/v1/systemone",
+        endpoint: "https://api.typesafe.ai/v1/systemone",
         key: null,
       });
-      expect(resolve({ mode: "hosted", apiKey: "ts-secret" })).toEqual({
+      expect(resolve({ apiKey: "ts-secret" })).toEqual({
         endpoint: "https://api.typesafe.ai/v1/systemone",
         key: "ts-secret",
       });
-      // A saved "local" beats a TypeSafe key that happens to be in the shell.
       expect(
-        resolve(
-          { mode: "local", apiKey: "ts-secret" },
-          { TYPESAFE_API_KEY: "from-shell" },
-        ).endpoint,
-      ).toBe("http://127.0.0.1:8000/v1/systemone");
+        resolve({ mode: "local" }, { TYPESAFE_API_KEY: "from-shell" }),
+      ).toEqual({
+        endpoint: "https://api.typesafe.ai/v1/systemone",
+        key: "from-shell",
+      });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
       fs.rmSync(leadDir, { recursive: true, force: true });
@@ -367,7 +368,7 @@ process.stdout.write(JSON.stringify({ endpoint, key: resolveJevKey(endpoint, set
         path.join(leadDir, "jev.json"),
         JSON.stringify({ mode: "local" }),
       );
-      expect(resolve().endpoint).toBe("http://127.0.0.1:8000/v1/systemone");
+      expect(resolve().endpoint).toBe("https://api.typesafe.ai/v1/systemone");
 
       fs.rmSync(path.join(leadDir, "jev.json"));
       fs.rmSync(path.join(dir, ".env"));

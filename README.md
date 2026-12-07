@@ -6,8 +6,6 @@ Agentic work needs config. Lay users can’t see it. Quorum is the picture of a 
 
 ![Quorum: a product lead at the head, hired seats around the project](docs/quorum.png)
 
-This is a **standalone product**. It is not the recipe/chef app.
-
 ## v1 wedge
 
 - Runtime: Claude Code only. Teammates are real subagents. Claude.ai compile is out.

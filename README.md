@@ -128,3 +128,7 @@ Default prompts ship with every job, function, and metadata chip. Fork a prompt 
 ## Out of v1
 
 Claude.ai compile, fake compliance, prompt playground as home, always-run-all-seats, Mixpanel vanity scores, shared/team manager.
+
+## License
+
+[MIT](LICENSE)
